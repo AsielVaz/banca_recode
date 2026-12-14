@@ -5,7 +5,15 @@
 <section class="narrow panel"><div class="step">Traspaso interno</div><h2>Mover saldo a otra cartera</h2><p>El cargo y el abono se registran juntos en una sola transacción.</p>
 <form method="post" action="<?= Http::url('/transfer') ?>" class="stack" data-lock-submit>
 <?= Csrf::field() ?>
-<label>Cartera destino<select name="destination" required><option value="">Selecciona una cartera del grupo</option><?php foreach ($clients as $client): ?><option value="<?= (int) $client['id'] ?>"><?= View::e($client['nombre']) ?></option><?php endforeach; ?></select></label>
+<div class="select-field">
+    <label id="transfer-destination-label" for="transfer-destination">Cartera destino</label>
+    <select id="transfer-destination" name="destination" required data-search-select data-search-placeholder="Buscar cartera por nombre">
+        <option value="">Selecciona una cartera del grupo</option>
+        <?php foreach ($clients as $client): ?>
+        <option value="<?= (int) $client['id'] ?>"><?= View::e($client['nombre']) ?></option>
+        <?php endforeach; ?>
+    </select>
+</div>
 <label>Monto MXN<input name="amount" inputmode="decimal" placeholder="0.00" autocomplete="off" data-money-input required></label>
 <label>Concepto <span class="optional">Opcional</span><textarea name="detail" maxlength="500" rows="3" placeholder="Si lo dejas vacío se registrará como Deposito"></textarea></label>
 <div class="summary-line"><span>Disponible</span><strong>$<?= number_format((float) $balance, 2) ?></strong></div>

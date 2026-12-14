@@ -193,6 +193,38 @@ input[data-money-input] { font-variant-numeric: tabular-nums; }
 input[readonly] { color: var(--text-secondary); background: var(--surface-warm); cursor: default; }
 input:hover, select:hover, textarea:hover { border-color: #c8bbb3; }
 input:focus, select:focus, textarea:focus { border-color: #f28a40; outline: none; box-shadow: 0 0 0 3px rgba(245,102,0,.13); }
+.select-field { display: grid; min-width: 0; gap: 6px; }
+.select-search-control { position: relative; }
+.select-search-control input { padding-right: 36px; }
+.select-search-control::after {
+  position: absolute;
+  top: 50%;
+  right: 16px;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid var(--text-muted);
+  border-bottom: 2px solid var(--text-muted);
+  transform: translateY(-70%) rotate(45deg);
+  pointer-events: none;
+  content: "";
+}
+.select-search-popup {
+  margin-top: 6px;
+  overflow: hidden;
+  border: 1px solid var(--control-border);
+  border-radius: 11px;
+  background: var(--surface);
+  box-shadow: var(--shadow-short);
+}
+.select-search-popup ul { max-height: min(240px, 36vh); overflow-y: auto; overscroll-behavior: contain; margin: 0; padding: 4px; list-style: none; }
+.select-search-popup li { display: flex; align-items: center; min-height: 44px; padding: 8px 12px; border-radius: 7px; overflow-wrap: anywhere; cursor: pointer; }
+.select-search-popup li[aria-selected="true"] { font-weight: 700; }
+.select-search-popup li[data-active], .select-search-popup li:hover { background: var(--orange-soft); box-shadow: inset 3px 0 var(--orange-deep); }
+.select-search-message { margin: 0; padding: 10px 14px; color: var(--text-secondary); }
+.select-search-message:empty { padding: 0; }
+.select-search-control input[aria-invalid="true"] { border-color: #9e2630; }
+.select-search-error { display: block; color: #9e2630; font-size: 13px; }
+.select-search-error:not(:empty) { margin-top: 6px; }
 .primary, .secondary, .button, .passkey-button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; gap: 9px; padding: 10px 17px; border: 1px solid transparent; border-radius: 10px; font-weight: 760; text-decoration: none; transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease, transform 100ms ease, box-shadow 160ms ease; }
 .primary { color: #fff; background: var(--orange); border-color: var(--orange); box-shadow: 0 8px 18px rgba(245,102,0,.2); }
 .primary:hover { background: var(--orange-hover); border-color: var(--orange-hover); }

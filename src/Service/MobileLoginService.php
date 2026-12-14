@@ -1,0 +1,127 @@
+<?php
+declare(strict_types=1);
+
+namespace Banca\Service;
+
+use Banca\Repository\BankingRepository;
+use DateTimeImmutable;
+use PDO;
+use RuntimeException;
+use Throwable;
+
+final class MobileLoginService
+{
+    private const BLOCKED = 'Inicio de sesion bloqueado por 1 hora debido a exceso de intentos fallidos.';
+
+    public function __construct(
+        private readonly PDO $pdo,
+        private readonly MobileTokenCodec $tokens,
+    ) {
+    }
+
+    /** @return array<string,string>|null */
+    public function login(string $email, string $password, string $code, ?string $deviceToken): ?array
+    {
+        $email = mb_strtolower(trim($email));
+        if (strlen($email) > 100 || strlen($password) > 4096 || !filter_var($email, FILTER_VALIDATE_EMAIL) || $password === '') {
+            return null;
+        }
+        $lock = $this->pdo->prepare('SELECT GET_LOCK(:name, 2)');
+        $lockName = 'b14:mobile:' . substr(hash('sha256', $email), 0, 40);
+        $lock->execute(['name' => $lockName]);
+        if ((int) $lock->fetchColumn() !== 1) {
+            return ['estatus' => self::BLOCKED, 'metodo' => 'login14'];
+        }
+
+        try {
+            $repository = new BankingRepository($this->pdo);
+            $ip = substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 100);
+            if ($repository->failedLogins($email, $ip) >= 6) {
+                return ['estatus' => self::BLOCKED, 'metodo' => 'login14'];
+            }
+            $user = $repository->userByEmail($email);
+            if ($user === false || !(new AuthService($repository))->verifyCurrentPassword($user, $password)) {
+                $repository->logLogin($email, false);
+                return null;
+            }
+            $account = $repository->activeSessionAccount((int) $user['id']);
+            if ($account === false || (int) $account['cliente'] !== (int) $user['cliente'] || $account['password'] !== $user['password']) {
+                $repository->logLogin($email, false);
+                return null;
+            }
+            $secret = trim((string) ($account['2fa'] ?? ''));
+            if ($secret !== '' && (preg_match('/\A[0-9]{6}\z/', $code) !== 1 || !(new TotpService())->verify($secret, $code, 3))) {
+                $repository->logLogin($email, false);
+                return ['estatus' => '2FA no valido', 'metodo' => 'login14'];
+            }
+            $userId = (int) $account['id'];
+            $clientId = (int) $account['cliente'];
+            $answer = [
+                'estatus' => 'exito',
+                'metodo' => 'login14',
+                'mensaje' => $secret === '' ? '2FA no configurado, modo solo lectura.' : 'Login correcto.',
+                'token' => $this->tokens->encode((string) $userId),
+                'tokenApp' => $this->tokens->encode($userId . ',' . $clientId . ',' . date('Y-m-d')),
+            ];
+            $this->pdo->beginTransaction();
+            try {
+                $current = $this->pdo->prepare('SELECT u.id FROM usuarios u JOIN clientes c ON c.id = u.cliente
+                    WHERE u.id = :user AND c.id = :client AND c.activo = 1
+                    AND BINARY u.password <=> :password AND BINARY u.`2fa` <=> :totp FOR UPDATE');
+                $current->execute([
+                    'user' => $userId, 'client' => $clientId, 'password' => $account['password'], 'totp' => $account['2fa'],
+                ]);
+                if ($current->fetchColumn() === false) {
+                    $this->pdo->rollBack();
+                    return null;
+                }
+                if ($deviceToken !== null && strlen($deviceToken) <= 4096) {
+                    $device = $this->pdo->prepare('UPDATE clientes SET apple_token = :token WHERE id = :id AND activo = 1');
+                    $device->execute(['token' => $deviceToken, 'id' => $clientId]);
+                }
+                $repository->logLogin($email, true);
+                $this->pdo->commit();
+            } catch (Throwable $exception) {
+                if ($this->pdo->inTransaction()) {
+                    $this->pdo->rollBack();
+                }
+                throw $exception;
+            }
+            return $answer;
+        } finally {
+            $release = $this->pdo->prepare('SELECT RELEASE_LOCK(:name)');
+            $release->execute(['name' => $lockName]);
+        }
+    }
+
+    /** @return array<string,string> */
+    public function renew(string $token, ?DateTimeImmutable $today = null): array
+    {
+        $today ??= new DateTimeImmutable('today');
+        $date = $today->format('Y-m-d');
+        $decoded = $this->tokens->decode($token);
+        $error = ['estatus' => 'Error', 'metodo' => 'login14', 'mensaje' => "Token vencido, inicie sesión de nuevo {$date} - "];
+        if ($decoded === null || preg_match('/\A([1-9][0-9]{0,9}),([1-9][0-9]{0,9}),(\d{4}-\d{2}-\d{2})\z/', $decoded, $parts) !== 1) {
+            return $error;
+        }
+        [, $userId, $clientId, $issued] = $parts;
+        $parsedDate = DateTimeImmutable::createFromFormat('!Y-m-d', $issued);
+        if ($parsedDate === false || $parsedDate->format('Y-m-d') !== $issued || $issued > $date) {
+            return $error;
+        }
+        $error['mensaje'] .= $issued;
+        if ($issued < $today->modify('-10 days')->format('Y-m-d')) {
+            return $error;
+        }
+        $account = (new BankingRepository($this->pdo))->activeSessionAccount((int) $userId);
+        if ($account === false || (int) $account['cliente'] !== (int) $clientId) {
+            return $error;
+        }
+        return [
+            'estatus' => 'exito',
+            'metodo' => 'login14',
+            'mensaje' => 'Bienvenido de nuevo',
+            'tokenApp' => $this->tokens->encode($userId . ',' . $clientId . ',' . $date),
+        ];
+    }
+}

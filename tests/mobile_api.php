@@ -1,0 +1,68 @@
+<?php
+declare(strict_types=1);
+
+use Banca\Core\Database;
+use Banca\Service\MobileLoginService;
+use Banca\Service\MobileTokenCodec;
+use Banca\Service\TotpService;
+
+require dirname(__DIR__) . '/src/bootstrap.php';
+
+$pdo = Database::connection();
+// Las tablas temporales se usan sólo en esta conexión y no modifican cuentas reales.
+$pdo->exec('CREATE TEMPORARY TABLE usuarios (id INT PRIMARY KEY, nombre VARCHAR(50), appat VARCHAR(50),
+    apmat VARCHAR(50), email VARCHAR(100), password VARCHAR(255), usuario VARCHAR(100), tipo VARCHAR(30),
+    cliente INT, `2fa` VARCHAR(50)) ENGINE=InnoDB');
+$pdo->exec('CREATE TEMPORARY TABLE clientes (id INT PRIMARY KEY, activo INT, apple_token TEXT) ENGINE=InnoDB');
+$pdo->exec('CREATE TEMPORARY TABLE logsesiones (usuario VARCHAR(100), agent TEXT, ip VARCHAR(100),
+    hora_i TIME, fecha DATE, tipo VARCHAR(30), activa VARCHAR(3)) ENGINE=InnoDB');
+$pdo->exec("INSERT INTO clientes VALUES (20,1,'anterior'),(21,1,'anterior')");
+
+$secret = (new TotpService())->generateSecret();
+$password = 'Password-de-prueba-14';
+$email = 'mobile@example.test';
+$insert = $pdo->prepare("INSERT INTO usuarios VALUES (:id,'Móvil','De','Prueba',:email,:password,'mobile','cliente',:client,:secret)");
+$insert->execute(['id' => 1, 'email' => $email, 'password' => password_hash($password, PASSWORD_DEFAULT), 'client' => 20, 'secret' => $secret]);
+$legacyEmail = 'legacy@example.test';
+$insert->execute(['id' => 2, 'email' => $legacyEmail, 'password' => sha1(md5(sha1($legacyEmail . $password))), 'client' => 21, 'secret' => '']);
+
+$key = bin2hex(random_bytes(32));
+$codec = new MobileTokenCodec($key);
+$service = new MobileLoginService($pdo, $codec);
+$assert = static function (bool $condition, string $message): void {
+    if (!$condition) {
+        throw new RuntimeException($message);
+    }
+};
+$assert($service->login($email, 'incorrecta', '', 'no-guardar') === null, 'El fallo de contraseña cambió el cuerpo vacío.');
+$assert($service->login($email, $password, '', 'no-guardar') === ['estatus' => '2FA no valido', 'metodo' => 'login14'],
+    'No se conservó la respuesta de 2FA inválido.');
+$assert($pdo->query('SELECT apple_token FROM clientes WHERE id=20')->fetchColumn() === 'anterior', 'Un acceso no autorizado modificó la notificación.');
+
+$totp = new TotpService();
+$totpKey = (new ReflectionMethod($totp, 'base32Decode'))->invoke($totp, $secret);
+$code = (new ReflectionMethod($totp, 'code'))->invoke($totp, $totpKey, intdiv(time(), 30));
+$login = $service->login($email, $password, $code, 'push-de-prueba');
+$assert(is_array($login) && array_keys($login) === ['estatus', 'metodo', 'mensaje', 'token', 'tokenApp']
+    && $login['estatus'] === 'exito' && $login['metodo'] === 'login14' && $login['mensaje'] === 'Login correcto.', 'Cambió la respuesta de acceso.');
+$today = new DateTimeImmutable('today');
+$date = $today->format('Y-m-d');
+$assert($codec->decode($login['token']) === '1' && $codec->decode($login['tokenApp']) === "1,20,{$date}", 'Los tokens no contienen los campos esperados.');
+$encoded = base64_decode($login['tokenApp'], true);
+$oldKey = hash('sha256', $key, true);
+$iv = substr($encoded, 0, 16);
+$ciphertext = substr($encoded, 48);
+$assert(hash_equals(substr($encoded, 16, 32), hash_hmac('sha256', $iv . $ciphertext, $oldKey, true))
+    && openssl_decrypt($ciphertext, 'aes-256-cbc', $oldKey, OPENSSL_RAW_DATA, $iv) === "1,20,{$date}", 'El sobre no es compatible con el lector anterior.');
+$assert($pdo->query('SELECT apple_token FROM clientes WHERE id=20')->fetchColumn() === 'push-de-prueba', 'No se conservó el registro del token de notificaciones.');
+
+$legacy = $service->login($legacyEmail, $password, '', null);
+$assert(($legacy['mensaje'] ?? '') === '2FA no configurado, modo solo lectura.', 'No se conservó el acceso de solo lectura.');
+$result = $service->renew($login['tokenApp'], $today);
+$assert(array_keys($result) === ['estatus', 'metodo', 'mensaje', 'tokenApp'] && $result['estatus'] === 'exito'
+    && $result['mensaje'] === 'Bienvenido de nuevo' && $codec->decode($result['tokenApp']) === "1,20,{$date}", 'La renovación cambió el contrato.');
+$assert($service->renew('token-invalido', $today)['estatus'] === 'Error', 'La renovación aceptó un formato inválido.');
+$pdo->exec('UPDATE usuarios SET cliente=21 WHERE id=1');
+$assert($service->renew($login['tokenApp'], $today)['estatus'] === 'Error', 'La renovación aceptó una cartera reasignada.');
+
+echo "API móvil correcta: respuestas, 2FA, notificaciones y compatibilidad del token verificadas.\n";

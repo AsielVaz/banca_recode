@@ -4,7 +4,17 @@
 <form method="post" action="<?= Http::url('/withdraw') ?>" class="form-grid" data-withdraw-form data-bank-resolve-url="<?= Http::url('/bank/resolve') ?>">
 <?= Csrf::field() ?>
 <input type="hidden" name="operation" value="<?= View::e($operationToken) ?>">
-<?php if ($contacts): ?><label class="full">Usar contacto<select id="contact-picker"><option value="">Capturar manualmente</option><?php foreach ($contacts as $contact): ?><option value="<?= (int) $contact['id'] ?>" data-name="<?= View::e($contact['nombre']) ?>" data-account="<?= View::e($contact['numero']) ?>" data-email="<?= View::e($contact['correo']) ?>" data-phone="<?= View::e($contact['telefono']) ?>" data-concept="<?= View::e($contact['concepto_pre']) ?>"><?= View::e($contact['nombre']) ?> · •••• <?= View::e(substr((string) $contact['numero'], -4)) ?></option><?php endforeach; ?></select></label><?php endif; ?>
+<?php if ($contacts): ?>
+<div class="select-field full">
+    <label id="contact-picker-label" for="contact-picker">Usar contacto</label>
+    <select id="contact-picker" data-search-select data-search-placeholder="Buscar por nombre o últimos 4 dígitos">
+        <option value="">Capturar manualmente</option>
+        <?php foreach ($contacts as $contact): ?>
+        <option value="<?= (int) $contact['id'] ?>" data-name="<?= View::e($contact['nombre']) ?>" data-account="<?= View::e($contact['numero']) ?>" data-email="<?= View::e($contact['correo']) ?>" data-phone="<?= View::e($contact['telefono']) ?>" data-concept="<?= View::e($contact['concepto_pre']) ?>"><?= View::e($contact['nombre']) ?> · •••• <?= View::e(substr((string) $contact['numero'], -4)) ?></option>
+        <?php endforeach; ?>
+    </select>
+</div>
+<?php endif; ?>
 <label class="full">Beneficiario<input name="name" maxlength="40" required></label>
 <label class="full">Tarjeta (16) o CLABE (18)<input name="account" inputmode="numeric" minlength="16" maxlength="18" autocomplete="off" required><span class="optional">El banco se determina automáticamente y no puede seleccionarse manualmente.</span></label>
 <label>Banco<input type="text" data-bank-display placeholder="Esperando tarjeta o CLABE" readonly required aria-describedby="bank-status"><span class="field-status operation-feedback" id="bank-status" data-bank-status role="status"><span class="operation-shield" aria-hidden="true"><img src="assets/banca14-logo.png" width="18" height="21" alt=""></span><span data-status-text>Ingresa los 16 o 18 dígitos para identificar el banco.</span></span></label>

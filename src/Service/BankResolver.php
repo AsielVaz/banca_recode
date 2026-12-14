@@ -3,15 +3,11 @@ declare(strict_types=1);
 
 namespace Banca\Service;
 
-use Banca\Core\Env;
 use Banca\Repository\BankingRepository;
 use RuntimeException;
 
 final class BankResolver
 {
-    private const CARD_LOOKUP_URL = 'https://old.sistema14.com/plus/sistema/api/getBanco.php';
-    private const MAX_RESPONSE_BYTES = 65536;
-
     /** @var array<string, array{code:string,name:string,source:string}> */
     private array $cardCache = [];
 
@@ -29,44 +25,11 @@ final class BankResolver
             throw new RuntimeException('La cuenta debe tener 16 o 18 dígitos.');
         }
 
-        $key = trim((string) Env::get('BANK_LOOKUP_KEY', ''));
-        if ($key === '') {
-            throw new RuntimeException('La consulta de bancos para tarjetas no está configurada.');
-        }
-
         $bin = substr($account, 0, 6);
         if (isset($this->cardCache[$bin])) {
             return $this->cardCache[$bin];
         }
-        $curl = curl_init(self::CARD_LOOKUP_URL . '?' . http_build_query([
-            'numero' => $bin,
-            'llave' => $key,
-        ]));
-        if ($curl === false) {
-            throw new RuntimeException('No fue posible iniciar la consulta del banco.');
-        }
-        $response = '';
-        curl_setopt_array($curl, [
-            CURLOPT_CONNECTTIMEOUT => 4,
-            CURLOPT_TIMEOUT => 10,
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_HTTPHEADER => ['Accept: application/json', 'Accept-Version: 3'],
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$response): int {
-                $length = strlen($chunk);
-                if (strlen($response) + $length > self::MAX_RESPONSE_BYTES) {
-                    return 0;
-                }
-                $response .= $chunk;
-                return $length;
-            },
-        ]);
-        $received = curl_exec($curl);
-        $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
-        if ($received === false || $response === '' || $status !== 200) {
-            throw new RuntimeException('No fue posible determinar el banco de la tarjeta.');
-        }
+        $response = (new BankLookupClient())->lookup($bin);
         try {
             $payload = json_decode($response, true, 32, JSON_THROW_ON_ERROR);
         } catch (\JsonException) {

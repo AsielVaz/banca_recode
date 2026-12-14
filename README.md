@@ -81,3 +81,11 @@ En ambos despliegues usa `WEBAUTHN_ENABLED=true`, `WEBAUTHN_RP_ID=sistema14.com`
 
 Los índices recomendados están en `database/recommended_indexes.sql`. Deben aplicarse en una ventana de mantenimiento después de medirlos con `EXPLAIN`; la instalación no modifica automáticamente tablas de producción.
 
+## Compatibilidad con la app móvil
+
+- `POST /api/adminLoginApp.php` recibe `usuario`, `password`, `2fa` y `deviceToken` opcional. Conserva los campos y mensajes de acceso y registra el token de notificaciones. Las cuentas con 2FA requieren un código válido. El campo antiguo `tokenFace` no sustituye ese control.
+- `POST /api/loginToken.php` recibe `token` y renueva `tokenApp` dentro de la ventana de diez días si la cuenta y su cartera siguen activas. Conserva la respuesta de éxito y el prefijo de token vencido, quitando el contenido descifrado del mensaje de error.
+- `GET /api/dameBancoCatalogoL.php?numero={BIN}` devuelve el cuerpo original del proveedor, incluido `0` cuando no hay coincidencias. Sólo consulta prefijos numéricos de 6 a 8 dígitos.
+
+Antes de activar los accesos móviles, configura `MOBILE_LEGACY_TOKEN_KEY` con una llave nueva de 64 caracteres hexadecimales. El formato de `token` y `tokenApp` sigue siendo el del lector anterior, pero los otros servicios que descifren estos valores deben usar la misma llave nueva durante el corte. No uses la llave de los PDF ni la llave histórica incrustada. Las sesiones móviles emitidas con la llave antigua requieren iniciar sesión de nuevo. La API conserva el intercambio por token y opera separada de las sesiones del portal web.
+
