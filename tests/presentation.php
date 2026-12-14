@@ -41,4 +41,12 @@ foreach (['partials-withdrawals', 'receipts'] as $template) {
     }
 }
 
+ob_start();
+View::render('totp-setup', ['pendingSecret' => 'CLAVEDEPRUEBA', 'qrImage' => null], false);
+$setup = (string) ob_get_clean();
+if (str_contains($setup, 'alt="QR para agregar') || !str_contains($setup, '<details open>')
+    || !str_contains($setup, '<code>CLAVEDEPRUEBA</code>')) {
+    throw new RuntimeException('El alta 2FA debe mostrar la clave manual cuando el QR no está disponible.');
+}
+
 echo "Presentación correcta: fechas en español, concepto SPEI opcional y montos STP neutros.\n";

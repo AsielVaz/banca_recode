@@ -1,8 +1,12 @@
 <?php use Banca\Core\Csrf; use Banca\Core\Http; use Banca\Core\View; ?>
 <div class="totp-qr">
-    <p>Escanea el QR con tu aplicación de autenticación. El código QR vence en cinco minutos.</p>
-    <img src="<?= View::e(Http::url('/security/totp/qr')) ?>" alt="QR para agregar Banca 14 a tu aplicación de autenticación" width="192" height="192">
-    <details>
+    <?php if ($qrImage !== null): ?>
+        <p>Escanea el QR con tu aplicación de autenticación. El código QR vence en cinco minutos.</p>
+        <img src="<?= View::e($qrImage) ?>" alt="QR para agregar Banca 14 a tu aplicación de autenticación" width="192" height="192">
+    <?php else: ?>
+        <p>El QR no está disponible. Ingresa la clave manualmente en tu aplicación de autenticación.</p>
+    <?php endif; ?>
+    <details<?= $qrImage === null ? ' open' : '' ?>>
         <summary>Ingresar la clave manualmente</summary>
         <code><?= View::e($pendingSecret) ?></code>
     </details>

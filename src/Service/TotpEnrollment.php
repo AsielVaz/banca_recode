@@ -31,11 +31,21 @@ final class TotpEnrollment
         $_SESSION['pending_totp_expires'] = time() + 300;
     }
 
-    public function qr(string $secret, string $email): string
+    public function qrImage(string $secret, string $email): ?string
     {
-        $options = new QROptions();
-        $options->outputBase64 = false;
-        return (new QRCode($options))->render($this->totp->uri($secret, $email));
+        try {
+            if (!class_exists(QRCode::class)) {
+                error_log('Banca 14: falta instalar la dependencia chillerlan/php-qrcode.');
+                return null;
+            }
+            $options = new QROptions();
+            $options->outputBase64 = false;
+            $svg = (new QRCode($options))->render($this->totp->uri($secret, $email));
+            return 'data:image/svg+xml;base64,' . base64_encode($svg);
+        } catch (Throwable $exception) {
+            error_log('Banca 14: no fue posible generar el QR de 2FA (' . $exception::class . ').');
+            return null;
+        }
     }
 
     /** @param array<string, mixed> $account */

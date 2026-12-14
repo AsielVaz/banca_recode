@@ -116,7 +116,7 @@ if (!Auth::matchesAccount($sessionAccount)) {
 }
 $hasTotp = trim((string) $sessionAccount['2fa']) !== '';
 if (!$hasTotp && !in_array([$route, $method], [
-    ['/security', 'GET'], ['/security/totp/qr', 'GET'],
+    ['/security', 'GET'],
     ['/security/totp/start', 'POST'], ['/security/totp/enable', 'POST'],
 ], true)) {
     if (str_contains((string) ($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json')) {
@@ -125,25 +125,26 @@ if (!$hasTotp && !in_array([$route, $method], [
     Http::redirect('/security');
 }
 
-if ($route === '/security' && $method === 'GET' && !$hasTotp) {
-    $enrollment = new TotpEnrollment($repository);
-    if ($enrollment->pendingSecret() === null) {
-        $enrollment->start();
-    }
-    View::render('totp-setup', ['pendingSecret' => $enrollment->pendingSecret()], false);
-    exit;
-}
-
-if ($route === '/security/totp/qr' && $method === 'GET') {
+if ($route === '/security' && $method === 'GET') {
     $enrollment = new TotpEnrollment($repository);
     $secret = $enrollment->pendingSecret();
-    if ($secret === null) {
-        http_response_code(404);
+    if (!$hasTotp && $secret === null) {
+        $enrollment->start();
+        $secret = $enrollment->pendingSecret();
+    }
+    $enrollmentView = [
+        'pendingSecret' => $secret,
+        'qrImage' => $secret !== null ? $enrollment->qrImage($secret, (string) $sessionAccount['email']) : null,
+    ];
+    if (!$hasTotp) {
+        View::render('totp-setup', $enrollmentView, false);
         exit;
     }
-    $image = $enrollment->qr($secret, (string) $sessionAccount['email']);
-    header('Content-Type: image/svg+xml; charset=utf-8');
-    echo $image;
+    View::render('security', $enrollmentView + [
+        'title' => 'Seguridad', 'balance' => $repository->balance(Auth::clientId()),
+        'webauthnEnabled' => $webauthn->isEnabled(),
+        'passkeys' => $webauthn->isEnabled() ? $passkeys->publicCredentialsForUser(Auth::id()) : [],
+    ]);
     exit;
 }
 
@@ -387,16 +388,6 @@ if ($route === '/batch' && $method === 'POST') {
         $message = operationError($exception, 'No se pudo registrar la plantilla. Vuelve a intentar con el mismo archivo.');
         Http::json(['ok' => false, 'message' => $message], $exception instanceof PDOException ? 503 : 422);
     }
-}
-
-if ($route === '/security' && $method === 'GET') {
-    View::render('security', [
-        'title' => 'Seguridad', 'balance' => $balance,
-        'pendingSecret' => (new TotpEnrollment($repository))->pendingSecret(),
-        'webauthnEnabled' => $webauthn->isEnabled(),
-        'passkeys' => $webauthn->isEnabled() ? $passkeys->publicCredentialsForUser(Auth::id()) : [],
-    ]);
-    exit;
 }
 
 if ($route === '/security/password' && $method === 'POST') {
