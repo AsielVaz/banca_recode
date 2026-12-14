@@ -40,6 +40,7 @@ RewriteRule ^(?:src|views|vendor|storage|tests|database|docs|bin|deploy)(?:/|$) 
 </IfModule>
 
 # Permite servir la aplicación desde /recode sin exponer src, views o .env.
+RewriteRule ^img/favicon\.png$ public/assets/banca14-logo.png [L]
 RewriteRule ^assets/([a-z0-9_-]+\.(?:css|js|svg|png|xls|ico|webp|woff2|jpe?g))$ public/assets/$1 [L,NC]
 RewriteRule ^assets(?:/|$) - [F,L,NC]
 RewriteRule ^public/assets/(?![a-z0-9_-]+\.(?:css|js|svg|png|xls|ico|webp|woff2|jpe?g)$) - [F,L,NC]
