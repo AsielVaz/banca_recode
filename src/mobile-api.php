@@ -72,7 +72,16 @@ try {
         echo json_encode($answer, JSON_THROW_ON_ERROR);
     }
 } catch (Throwable $exception) {
-    error_log('Banca 14 API móvil (' . $operation . '): ' . $exception::class);
+    $databaseError = $exception instanceof PDOException ? $exception : $exception->getPrevious();
+    $driverCode = $databaseError instanceof PDOException ? (int) ($databaseError->errorInfo[1] ?? 0) : 0;
+    error_log(sprintf(
+        'Banca 14 API móvil (%s): %s en %s:%d%s',
+        $operation,
+        $exception::class,
+        basename($exception->getFile()),
+        $exception->getLine(),
+        $driverCode > 0 ? ' MySQL=' . $driverCode : '',
+    ));
     http_response_code(503);
     if ($operation !== 'bank') {
         echo json_encode(['estatus' => 'Error', 'metodo' => 'login14', 'mensaje' => 'Servicio no disponible. Intente de nuevo.']);
