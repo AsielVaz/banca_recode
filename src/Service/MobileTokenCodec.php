@@ -15,7 +15,7 @@ final class MobileTokenCodec
 
     public function __construct(string $secret)
     {
-        if (preg_match('/\A[0-9a-f]{64}\z/i', $secret) !== 1) {
+        if ($secret === '') {
             throw new RuntimeException('La llave de tokens móviles no está configurada.');
         }
         $this->key = hash('sha256', $secret, true);

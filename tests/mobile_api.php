@@ -16,6 +16,8 @@ $pdo->exec('CREATE TEMPORARY TABLE usuarios (id INT PRIMARY KEY, nombre VARCHAR(
 $pdo->exec('CREATE TEMPORARY TABLE clientes (id INT PRIMARY KEY, activo INT, apple_token TEXT) ENGINE=InnoDB');
 $pdo->exec('CREATE TEMPORARY TABLE logsesiones (usuario VARCHAR(100), agent TEXT, ip VARCHAR(100),
     hora_i TIME, fecha DATE, tipo VARCHAR(30), activa VARCHAR(3)) ENGINE=InnoDB');
+$registrySql = file_get_contents(dirname(__DIR__) . '/database/mobile_token_registry.sql');
+$pdo->exec(str_replace('CREATE TABLE', 'CREATE TEMPORARY TABLE', $registrySql));
 $pdo->exec("INSERT INTO clientes VALUES (20,1,'anterior'),(21,1,'anterior')");
 
 $secret = (new TotpService())->generateSecret();
@@ -26,7 +28,7 @@ $insert->execute(['id' => 1, 'email' => $email, 'password' => password_hash($pas
 $legacyEmail = 'legacy@example.test';
 $insert->execute(['id' => 2, 'email' => $legacyEmail, 'password' => sha1(md5(sha1($legacyEmail . $password))), 'client' => 21, 'secret' => '']);
 
-$key = bin2hex(random_bytes(32));
+$key = 'PruebaMovil-.$=14';
 $codec = new MobileTokenCodec($key);
 $service = new MobileLoginService($pdo, $codec);
 $assert = static function (bool $condition, string $message): void {
@@ -62,7 +64,11 @@ $result = $service->renew($login['tokenApp'], $today);
 $assert(array_keys($result) === ['estatus', 'metodo', 'mensaje', 'tokenApp'] && $result['estatus'] === 'exito'
     && $result['mensaje'] === 'Bienvenido de nuevo' && $codec->decode($result['tokenApp']) === "1,20,{$date}", 'La renovación cambió el contrato.');
 $assert($service->renew('token-invalido', $today)['estatus'] === 'Error', 'La renovación aceptó un formato inválido.');
+$assert($service->renew($login['token'], $today)['estatus'] === 'Error', 'La renovación aceptó el token de identidad.');
+$assert($service->renew($result['tokenApp'], $today)['estatus'] === 'exito', 'El token renovado no se registró.');
 $pdo->exec('UPDATE usuarios SET cliente=21 WHERE id=1');
 $assert($service->renew($login['tokenApp'], $today)['estatus'] === 'Error', 'La renovación aceptó una cartera reasignada.');
+$pdo->exec('DELETE FROM mobile_token_registry');
+$assert($service->renew($legacy['tokenApp'], $today)['estatus'] === 'Error', 'La renovación aceptó un token sin registro de emisión.');
 
 echo "API móvil correcta: respuestas, 2FA, notificaciones y compatibilidad del token verificadas.\n";

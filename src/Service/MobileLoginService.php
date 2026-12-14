@@ -6,7 +6,6 @@ namespace Banca\Service;
 use Banca\Repository\BankingRepository;
 use DateTimeImmutable;
 use PDO;
-use RuntimeException;
 use Throwable;
 
 final class MobileLoginService
@@ -56,12 +55,13 @@ final class MobileLoginService
             }
             $userId = (int) $account['id'];
             $clientId = (int) $account['cliente'];
+            $date = date('Y-m-d');
             $answer = [
                 'estatus' => 'exito',
                 'metodo' => 'login14',
                 'mensaje' => $secret === '' ? '2FA no configurado, modo solo lectura.' : 'Login correcto.',
                 'token' => $this->tokens->encode((string) $userId),
-                'tokenApp' => $this->tokens->encode($userId . ',' . $clientId . ',' . date('Y-m-d')),
+                'tokenApp' => $this->tokens->encode($userId . ',' . $clientId . ',' . $date),
             ];
             $this->pdo->beginTransaction();
             try {
@@ -80,6 +80,7 @@ final class MobileLoginService
                     $device->execute(['token' => $deviceToken, 'id' => $clientId]);
                 }
                 $repository->logLogin($email, true);
+                $this->recordIssuedToken($answer['tokenApp'], $date);
                 $this->pdo->commit();
             } catch (Throwable $exception) {
                 if ($this->pdo->inTransaction()) {
@@ -113,15 +114,36 @@ final class MobileLoginService
         if ($issued < $today->modify('-10 days')->format('Y-m-d')) {
             return $error;
         }
+        $registered = $this->pdo->prepare('SELECT 1 FROM mobile_token_registry
+            WHERE token_hash = UNHEX(:hash) AND issued_on = :issued');
+        $registered->execute(['hash' => $this->tokenFingerprint($token), 'issued' => $issued]);
+        if ($registered->fetchColumn() === false) {
+            return $error;
+        }
         $account = (new BankingRepository($this->pdo))->activeSessionAccount((int) $userId);
         if ($account === false || (int) $account['cliente'] !== (int) $clientId) {
             return $error;
         }
+        $renewed = $this->tokens->encode($userId . ',' . $clientId . ',' . $date);
+        $this->recordIssuedToken($renewed, $date);
         return [
             'estatus' => 'exito',
             'metodo' => 'login14',
             'mensaje' => 'Bienvenido de nuevo',
-            'tokenApp' => $this->tokens->encode($userId . ',' . $clientId . ',' . $date),
+            'tokenApp' => $renewed,
         ];
+    }
+
+    private function recordIssuedToken(string $token, string $date): void
+    {
+        $insert = $this->pdo->prepare('INSERT INTO mobile_token_registry (token_hash, issued_on)
+            VALUES (UNHEX(:hash), :issued)');
+        $insert->execute(['hash' => $this->tokenFingerprint($token), 'issued' => $date]);
+    }
+
+    private function tokenFingerprint(string $token): string
+    {
+        // Tokens are already encoded or validated by the codec before reaching this method.
+        return hash('sha256', base64_decode(str_replace(' ', '+', $token), true));
     }
 }
