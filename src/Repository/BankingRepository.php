@@ -160,6 +160,26 @@ final class BankingRepository
         return $statement->fetchAll();
     }
 
+    /** @return iterable<array<string, mixed>> */
+    public function monthlyStpMovements(int $clientId, string $from, string $until): iterable
+    {
+        $statement = $this->pdo->prepare("SELECT id, tipo_movimiento, descripcion, detalle, saldo_acreditable,
+            CASE WHEN fecha_asignacion >= '1000-01-01' THEN fecha_asignacion ELSE fecha_operacion END AS fecha_movimiento
+            FROM pagos
+            WHERE nombre = :client AND banco = 'STP' AND (
+                (fecha_asignacion >= :from_assigned AND fecha_asignacion < :until_assigned)
+                OR ((fecha_asignacion IS NULL OR fecha_asignacion < '1000-01-01')
+                    AND fecha_operacion >= :from_operation AND fecha_operacion < :until_operation)
+            )
+            ORDER BY fecha_movimiento, id");
+        $statement->execute([
+            'client' => (string) $clientId,
+            'from_assigned' => $from, 'until_assigned' => $until,
+            'from_operation' => $from, 'until_operation' => $until,
+        ]);
+        yield from $statement;
+    }
+
     /** @return list<array<string, mixed>> */
     public function withdrawals(int $clientId, int $limit = 100): array
     {

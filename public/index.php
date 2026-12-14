@@ -17,6 +17,7 @@ use Banca\Service\SpeiWithdrawalLimit;
 use Banca\Service\BatchTemplateService;
 use Banca\Service\OperationToken;
 use Banca\Service\LegacyCepPdf;
+use Banca\Service\StpStatementExport;
 use Banca\Service\TotpEnrollment;
 use Banca\Service\TransferService;
 use Banca\Service\WithdrawalService;
@@ -174,6 +175,28 @@ if ($route === '/security/totp/enable' && $method === 'POST') {
         Flash::set('error', operationError($exception, 'No se pudo activar la autenticación 2FA.'));
     }
     Http::redirect('/security');
+}
+
+if ($route === '/movements/statement' && $method === 'GET') {
+    $month = new DateTimeImmutable('first day of this month', new DateTimeZone('America/Mexico_City'));
+    $clientId = Auth::clientId();
+    try {
+        $movements = $repository->monthlyStpMovements(
+            $clientId,
+            $month->format('Y-m-d'),
+            $month->modify('+1 month')->format('Y-m-d'),
+        );
+        $xlsx = (new StpStatementExport())->build($movements);
+    } catch (Throwable $exception) {
+        Flash::set('error', operationError($exception, 'No fue posible descargar el estado de cuenta.'));
+        Http::redirect('/movements');
+    }
+
+    $period = $month->format('Y-m');
+    header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    header("Content-Disposition: attachment; filename=\"estado-stp-cartera-{$clientId}-{$period}.xlsx\"");
+    echo $xlsx;
+    exit;
 }
 
 $user = Auth::user();

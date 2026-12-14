@@ -10,7 +10,8 @@
     "ext-mbstring": "*",
     "shuchkin/simplexls": "^1.0",
     "lbuchs/webauthn": "^2.2",
-    "chillerlan/php-qrcode": "^5.0.5"
+    "chillerlan/php-qrcode": "^5.0.5",
+    "shuchkin/simplexlsxgen": "^1.5"
   },
   "autoload": {
     "psr-4": {"Banca\\": "src/"}
@@ -29,6 +30,7 @@
       "php tests/batch_validation.php",
       "php tests/spei_withdrawal_limit.php",
       "php tests/legacy_cep_pdf.php",
+      "php tests/stp_statement_export.php",
       "php tests/stp_cep_reconciliation.php",
       "php tests/presentation.php",
       "php tests/webauthn.php",
