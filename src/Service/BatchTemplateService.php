@@ -13,8 +13,6 @@ final class BatchTemplateService
     private const MAX_ROWS = 50;
     private const MAX_FILE_SIZE = 2_000_000;
     private const MAX_SCAN_CELLS = 1_000_000;
-    private const MAX_SINGLE_AMOUNT = 50_000.00;
-    private const MAX_ACCOUNT_TOTAL = 80_000.00;
 
     public function __construct(private readonly BankResolver $banks)
     {
@@ -89,18 +87,15 @@ final class BatchTemplateService
                 $totalCents += $amountCents;
                 $row['name'] = Validation::text($row['name'], "Beneficiario de la fila {$rowNumber}", 40);
                 $row['account'] = Validation::account($row['account']);
-                if ($row['amount'] > self::MAX_SINGLE_AMOUNT) {
-                    throw new RuntimeException('El monto excede el límite de $50,000.00.');
-                }
+                $row['amount'] = SpeiWithdrawalLimit::amount($row['amount']);
                 $row['phone'] = Validation::text($row['phone'], 'Teléfono', 20, false);
                 $bank = $this->banks->resolve($row['account']);
                 $row['bank'] = $bank['code'];
                 $row['bank_name'] = $bank['name'];
                 $row['bank_source'] = $bank['source'];
-                $accountTotals[$row['account']] = ($accountTotals[$row['account']] ?? 0) + $amountCents;
-                if ($accountTotals[$row['account']] > (int) (self::MAX_ACCOUNT_TOTAL * 100)) {
-                    throw new RuntimeException('Los retiros para esta cuenta exceden $80,000.00.');
-                }
+                $account = $row['account'];
+                $accountTotals[$account] = ($accountTotals[$account] ?? 0) + $amountCents;
+                SpeiWithdrawalLimit::assertDailyCents($accountTotals[$account]);
                 $row['valid'] = true;
             } catch (\PDOException $exception) {
                 throw $exception;

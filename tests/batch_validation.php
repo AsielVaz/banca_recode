@@ -59,5 +59,29 @@ namespace {
         throw new RuntimeException('El importe de la fila con banco inválido no se reflejó correctamente en el resumen.');
     }
 
+    $first[2] = '50000.01';
+    $second[1] = $codes[1] . str_repeat('0', 15);
+    $second[2] = '40000.00';
+    SimpleXLS::$rows = [$header, $first, $second];
+    $over = $service->parseFile('fixture.xls', 90000.01);
+    if ($over['valid'] || $over['total'] !== 90000.01 || !str_contains($over['rows'][0]['error'], '$50,000.00')) {
+        throw new RuntimeException('La vista previa aceptó una fila que excede $50,000.00.');
+    }
+
+    $first[2] = '50000.00';
+    SimpleXLS::$rows = [$header, $first, $second];
+    $unlimited = $service->parseFile('fixture.xls', 90000.00);
+    if (!$unlimited['valid'] || $unlimited['total'] !== 90000.00) {
+        throw new RuntimeException('Se rechazó por monto total una plantilla con destinos distintos.');
+    }
+
+    $second[1] = $first[1];
+    $second[2] = '30000.01';
+    SimpleXLS::$rows = [$header, $first, $second];
+    $over = $service->parseFile('fixture.xls', 80000.01);
+    if ($over['valid'] || !str_contains($over['rows'][1]['error'], '$80,000.00')) {
+        throw new RuntimeException('La vista previa aceptó dos filas que exceden el límite de un destino.');
+    }
+
     echo "Plantilla correcta: saldo exacto en centavos y total completo con bancos inválidos.\n";
 }

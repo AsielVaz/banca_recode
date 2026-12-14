@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 use Banca\Core\Env;
+use Banca\Service\SpeiWithdrawalLimit;
 use Banca\Service\StpCepReconciliation;
 
 require dirname(__DIR__) . '/src/bootstrap.php';
@@ -52,6 +53,22 @@ try {
     $release($second, $clientB);
 }
 
+$limit = new SpeiWithdrawalLimit();
+$accountA = '012' . str_pad((string) random_int(0, 999_999_999_999_999), 15, '0', STR_PAD_LEFT);
+$accountB = '002' . substr($accountA, 3);
+$accountLock = 'b14:individual:' . substr(hash('sha256', $accountA), 0, 48);
+$limit->withDestinationLocks($first, [$accountA, $accountA], static function () use ($limit, $second, $accountB, $getLock, $release, $accountLock): void {
+    if ($getLock($second, $accountLock, 0) !== 0) {
+        $release($second, $accountLock);
+        throw new RuntimeException('Dos conexiones pudieron autorizar retiros simultáneos para el mismo destino.');
+    }
+    $limit->withDestinationLocks($second, [$accountB], static fn (): bool => true);
+});
+if ($getLock($second, $accountLock, 0) !== 1) {
+    throw new RuntimeException('El bloqueo del destino no se liberó después de autorizar el retiro.');
+}
+$release($second, $accountLock);
+
 try {
     if ($getLock($first, StpCepReconciliation::LOCK_NAME, 0) !== 1) {
         throw new RuntimeException('No se pudo adquirir el bloqueo de prueba para Umbrella.');
@@ -66,4 +83,4 @@ try {
     $release($first, StpCepReconciliation::LOCK_NAME);
 }
 
-echo "Concurrencia correcta: clientes distintos operan en paralelo y el mismo cliente queda serializado entre conexiones.\n";
+echo "Concurrencia correcta: clientes y destinos distintos operan en paralelo. El mismo cliente o destino queda serializado.\n";

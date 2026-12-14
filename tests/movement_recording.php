@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 use Banca\Core\Database;
 use Banca\Service\MovementRecorder;
+use Banca\Service\SpeiWithdrawalLimit;
 
 require dirname(__DIR__) . '/src/bootstrap.php';
 
@@ -87,15 +88,27 @@ $batchRows = [];
 for ($i = 0; $i < 2; $i++) {
     $batchRows[] = ['reference' => '10HUM' . strtoupper(substr(bin2hex(random_bytes(8)), 0, 15))] + $movement;
 }
-$batchRows[1]['account'] = '012000000000000000';
+$batchRows[1]['account'] = '012' . str_pad((string) random_int(0, 999_999_999_999_999), 15, '0', STR_PAD_LEFT);
 $batchRows[1]['concept'] = '00123';
 $userId = (int) $candidate['user_id'];
 $clientId = (int) $candidate['client_id'];
 $rollback = new LogicException('Rollback de la prueba de plantilla.');
 try {
     Database::transaction(static function (PDO $pdo) use ($recorder, $userId, $clientId, $batchRows, $check, $assert, $rollback): void {
+        $limit = new SpeiWithdrawalLimit();
+        $day = SpeiWithdrawalLimit::businessDay();
+        $account = $batchRows[1]['account'];
+        // El cupo ya consumido por la otra cartera simula dos retiros individuales.
+        $limit->reserve($pdo, $clientId + 1, '10HUM' . strtoupper(substr(bin2hex(random_bytes(8)), 0, 15)), $account, 50000.00, $day);
+        $limit->reserve($pdo, $clientId + 1, '10HUM' . strtoupper(substr(bin2hex(random_bytes(8)), 0, 15)), $account, 29999.99, $day);
         $recorder->recordBatch($pdo, $userId, $clientId, $batchRows);
         $recorder->recordBatch($pdo, $userId, $clientId, $batchRows);
+        try {
+            $limit->reserve($pdo, $clientId + 1, '10HUM' . strtoupper(substr(bin2hex(random_bytes(8)), 0, 15)), $account, 0.01, $day);
+            throw new LogicException('La fila de la plantilla no consumió el cupo compartido.');
+        } catch (RuntimeException $exception) {
+            $assert(str_contains($exception->getMessage(), '$80,000.00'), 'Se esperaba el tope compartido por destino.');
+        }
         $snapshot = $pdo->prepare('SELECT plantilla, cliente, nombre, tarjeta, clabe, institucion, monto,
             fecha_creacion, status, status_banxico, id_stp, folio, estado, status_pre, consulta_cep, cep,
             espera_liquidacion, email_alterno, usuario_inserta, procesado, telefono_notificacion, concepto,
@@ -132,6 +145,9 @@ try {
 foreach ($batchRows as $row) {
     $check->execute(['reference' => $row['reference']]);
     $assert((int) $check->fetchColumn() === 0, 'El rollback dejó un retiro de la plantilla registrado.');
+    $quota = $pdo->prepare('SELECT COUNT(*) FROM spei_individual_withdrawal_limits WHERE client_id = :client AND reference = :reference');
+    $quota->execute(['client' => $clientId, 'reference' => $row['reference']]);
+    $assert((int) $quota->fetchColumn() === 0, 'El rollback dejó una reserva de cupo de la plantilla.');
 }
 
 $failedRows = $batchRows;

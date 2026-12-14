@@ -13,6 +13,7 @@ use Banca\Repository\BankingRepository;
 use Banca\Repository\PasskeyRepository;
 use Banca\Service\AuthService;
 use Banca\Service\BankResolver;
+use Banca\Service\SpeiWithdrawalLimit;
 use Banca\Service\BatchTemplateService;
 use Banca\Service\OperationToken;
 use Banca\Service\LegacyCepPdf;
@@ -276,11 +277,12 @@ if ($route === '/withdraw' && $method === 'POST') {
         $operation = $_POST['operation'] ?? '';
         $reference = OperationToken::reference('withdraw', $operation);
         $account = Validation::account($_POST['account'] ?? '');
+        $amount = SpeiWithdrawalLimit::amount($_POST['amount'] ?? '');
         $bank = (new BankResolver($repository))->resolve($account);
         (new WithdrawalService($repository))->execute(Auth::id(), Auth::clientId(), [
             'name' => Validation::text($_POST['name'] ?? '', 'Beneficiario', 40),
             'account' => $account,
-            'amount' => Validation::money($_POST['amount'] ?? ''),
+            'amount' => $amount,
             'concept' => WithdrawalConcept::normalize($_POST['concept'] ?? ''),
             'email' => Validation::email($_POST['email'] ?? ''),
             'phone' => Validation::text($_POST['phone'] ?? '', 'Teléfono', 20, false),

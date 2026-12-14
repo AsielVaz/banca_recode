@@ -45,6 +45,12 @@ El endpoint `GET /health` comprueba la conexión a la base y responde `200` o `5
 
 La variante `api` requiere adaptar el contrato de `src/Service/SpeiGateway.php` al proveedor autorizado. El código anterior no contiene URL ni token de envío SPEI: encolaba en `pre_ejecuta_plantilla`, por eso `SPEI_API_URL` y `SPEI_API_TOKEN` permanecen vacíos en `local_queue`.
 
+### Límites de retiros SPEI
+
+Aplica `database/spei_individual_withdrawal_limits.sql` en la base compartida si todavía no existe la tabla. El sistema admite hasta $50,000 MXN por retiro SPEI, tanto en el formulario individual como en cada fila de una plantilla. El tope de $80,000 MXN al día por tarjeta o CLABE suma los envíos de ambos flujos y de todas las carteras. El día se determina al autorizar con la hora de Ciudad de México. El total de la plantilla puede superar $80,000 MXN si los destinos respetan sus topes y hay saldo suficiente. Los traspasos internos conservan sus reglas actuales.
+
+La vista previa comprueba el monto de cada fila y la suma del archivo por destino. Al autorizar se comprueba también el acumulado del día y se guarda la plantilla completa en una transacción. La misma tabla conserva los retiros individuales ya registrados. Las plantillas autorizadas antes de este cambio no tienen reserva de cupo. Si una respuesta SPEI directa queda sin confirmar, su folio conserva el cupo de ese día para evitar que un reintento con otra referencia rebase el límite.
+
 ## Seguridad y compatibilidad
 
 - El inicio de sesión valida los hashes modernos y heredados y conserva el valor de `usuarios.password`.

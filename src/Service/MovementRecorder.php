@@ -124,8 +124,8 @@ final class MovementRecorder
         return $withdrawalId;
     }
 
-    /** @param non-empty-list<array<string, mixed>> $rows */
-    public function recordBatch(PDO $pdo, int $userId, int $clientId, array $rows): void
+    /** @param non-empty-list<array<string, mixed>> $rows Filas cuyos destinos están bloqueados hasta confirmar. */
+    public function recordBatch(PDO $pdo, int $userId, int $clientId, array $rows, ?string $day = null): void
     {
         if (!$pdo->inTransaction() || $rows === []) {
             throw new RuntimeException('Se requiere una plantilla con retiros y una transacción activa.');
@@ -153,7 +153,8 @@ final class MovementRecorder
             $references[$reference] = true;
             $existing->execute(['client' => $clientId, 'reference' => $reference]);
             if ($existing->fetchColumn() === false) {
-                $row['amount'] = Validation::money($row['amount']);
+                $row['account'] = Validation::account($row['account']);
+                $row['amount'] = SpeiWithdrawalLimit::amount($row['amount']);
                 $totalCents += (int) round($row['amount'] * 100);
                 $pending[] = $row;
             }
@@ -170,6 +171,18 @@ final class MovementRecorder
 
         $source = $this->resolveSourceAccount($pdo);
         $provider = SpeiGateway::queueResponse();
+        $day ??= SpeiWithdrawalLimit::businessDay();
+        $limit = new SpeiWithdrawalLimit();
+        foreach ($pending as $row) {
+            try {
+                $limit->reserve($pdo, $clientId, $row['reference'], $row['account'], $row['amount'], $day);
+            } catch (RuntimeException $exception) {
+                if ($exception instanceof \PDOException || !isset($row['row'])) {
+                    throw $exception;
+                }
+                throw new RuntimeException("Fila {$row['row']}. " . $exception->getMessage(), previous: $exception);
+            }
+        }
         foreach ($pending as $row) {
             $this->record($pdo, $userId, $clientId, $row, $row['reference'], $provider, $source);
         }
@@ -179,8 +192,8 @@ final class MovementRecorder
     {
         $count = $pdo->query("SELECT COUNT(*) FROM information_schema.TABLES
             WHERE TABLE_SCHEMA = DATABASE() AND ENGINE = 'InnoDB'
-            AND TABLE_NAME IN ('clientes', 'pagos', 'captura_edo_cta', 'pre_ejecuta_plantilla', 'mailer_movimientos')");
-        if ((int) $count->fetchColumn() !== 5) {
+            AND TABLE_NAME IN ('clientes', 'pagos', 'captura_edo_cta', 'pre_ejecuta_plantilla', 'mailer_movimientos', 'spei_individual_withdrawal_limits')");
+        if ((int) $count->fetchColumn() !== 6) {
             throw new RuntimeException('El registro de retiros no está disponible en este momento.');
         }
     }

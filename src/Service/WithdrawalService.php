@@ -5,6 +5,7 @@ namespace Banca\Service;
 
 use Banca\Core\Database;
 use Banca\Core\Env;
+use Banca\Core\Validation;
 use Banca\Repository\BankingRepository;
 use PDO;
 use RuntimeException;
@@ -18,6 +19,7 @@ final class WithdrawalService
         private readonly TotpService $totp = new TotpService(),
         private readonly SpeiGateway $gateway = new SpeiGateway(),
         private readonly MovementRecorder $recorder = new MovementRecorder(),
+        private readonly SpeiWithdrawalLimit $limit = new SpeiWithdrawalLimit(),
     ) {
     }
 
@@ -39,38 +41,44 @@ final class WithdrawalService
                 return (int) $existingId;
             }
 
-            // Segunda comprobación bajo el bloqueo distribuido del cliente.
-            // No se abre aún una transacción, así que la llamada de red no
-            // mantiene filas ni tablas bloqueadas.
-            if ($data['amount'] > $this->repository->balance($clientId)) {
-                throw new RuntimeException('Saldo insuficiente para completar el retiro.');
+            $data['account'] = Validation::account($data['account']);
+            $data['amount'] = SpeiWithdrawalLimit::amount($data['amount']);
+            return $this->limit->withDestinationLocks($pdo, [$data['account']], fn (): int =>
+                $this->sendIndividual($pdo, $userId, $clientId, $data, $reference));
+        });
+    }
+
+    /** @param array{name:string,account:string,amount:float,concept:string,email:string,phone:string,bank:string,totp:string,reference:string} $data */
+    private function sendIndividual(PDO $pdo, int $userId, int $clientId, array $data, string $reference): int
+    {
+        if ($data['amount'] > $this->repository->balance($clientId)) {
+            throw new RuntimeException('Saldo insuficiente para completar el retiro.');
+        }
+        $this->recorder->assertTransactionalStorage($pdo);
+        $source = $this->recorder->resolveSourceAccount($pdo);
+        $day = SpeiWithdrawalLimit::businessDay();
+        $direct = Env::get('SPEI_MODE', 'disabled') === 'api';
+        if ($direct) {
+            // Se conserva el cupo si el proveedor acepta pero la respuesta o el registro local fallan.
+            $this->limit->reserve($pdo, $clientId, $reference, $data['account'], $data['amount'], $day);
+        }
+        $provider = $this->gateway->send([
+            'reference' => $reference,
+            'client_id' => $clientId,
+            'beneficiary' => $data['name'],
+            'account' => $data['account'],
+            'amount' => $data['amount'],
+            'concept' => $data['concept'],
+            'bank' => $data['bank'],
+            'source_company_id' => $source['company'],
+            'source_account_id' => $source['account'],
+        ]);
+
+        return Database::transaction(function (PDO $transaction) use ($userId, $clientId, $data, $reference, $provider, $source, $day, $direct): int {
+            if (!$direct) {
+                $this->limit->reserve($transaction, $clientId, $reference, $data['account'], $data['amount'], $day);
             }
-
-            // Se valida antes de contactar al proveedor para no aceptar una
-            // transferencia que después no pueda registrarse localmente.
-            $this->recorder->assertTransactionalStorage($pdo);
-            $source = $this->recorder->resolveSourceAccount($pdo);
-            $provider = $this->gateway->send([
-                'reference' => $reference,
-                'client_id' => $clientId,
-                'beneficiary' => $data['name'],
-                'account' => $data['account'],
-                'amount' => $data['amount'],
-                'concept' => $data['concept'],
-                'bank' => $data['bank'],
-                'source_company_id' => $source['company'],
-                'source_account_id' => $source['account'],
-            ]);
-
-            return Database::transaction(fn (PDO $transaction): int => $this->recorder->record(
-                $transaction,
-                $userId,
-                $clientId,
-                $data,
-                $reference,
-                $provider,
-                $source,
-            ));
+            return $this->recorder->record($transaction, $userId, $clientId, $data, $reference, $provider, $source);
         });
     }
 
@@ -83,7 +91,16 @@ final class WithdrawalService
         $this->withClientLock($clientId, function (PDO $pdo) use ($userId, $clientId, $code, $rows): void {
             $this->authorize($userId, $clientId, $code);
             $this->recorder->assertTransactionalStorage($pdo);
-            Database::transaction(fn (PDO $pdo) => $this->recorder->recordBatch($pdo, $userId, $clientId, $rows));
+            $accounts = [];
+            foreach ($rows as &$row) {
+                $row['account'] = Validation::account($row['account'] ?? '');
+                $accounts[] = $row['account'];
+            }
+            unset($row);
+            $this->limit->withDestinationLocks($pdo, $accounts, function () use ($userId, $clientId, $rows): void {
+                $day = SpeiWithdrawalLimit::businessDay();
+                Database::transaction(fn (PDO $pdo) => $this->recorder->recordBatch($pdo, $userId, $clientId, $rows, $day));
+            });
         });
     }
 
