@@ -16,7 +16,7 @@ use Banca\Service\BankResolver;
 use Banca\Service\BatchTemplateService;
 use Banca\Service\OperationToken;
 use Banca\Service\LegacyCepPdf;
-use Banca\Service\TotpService;
+use Banca\Service\TotpEnrollment;
 use Banca\Service\TransferService;
 use Banca\Service\WithdrawalService;
 use Banca\Service\WithdrawalConcept;
@@ -112,6 +112,69 @@ if (!Auth::matchesAccount($sessionAccount)) {
     Auth::logout();
     Http::redirect('/login');
 }
+$hasTotp = trim((string) $sessionAccount['2fa']) !== '';
+if (!$hasTotp && !in_array([$route, $method], [
+    ['/security', 'GET'], ['/security/totp/qr', 'GET'],
+    ['/security/totp/start', 'POST'], ['/security/totp/enable', 'POST'],
+], true)) {
+    if (str_contains((string) ($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json')) {
+        Http::json(['ok' => false, 'message' => 'Configura el 2FA para usar Banca 14.'], 403);
+    }
+    Http::redirect('/security');
+}
+
+if ($route === '/security' && $method === 'GET' && !$hasTotp) {
+    $enrollment = new TotpEnrollment($repository);
+    if ($enrollment->pendingSecret() === null) {
+        $enrollment->start();
+    }
+    View::render('totp-setup', ['pendingSecret' => $enrollment->pendingSecret()], false);
+    exit;
+}
+
+if ($route === '/security/totp/qr' && $method === 'GET') {
+    $enrollment = new TotpEnrollment($repository);
+    $secret = $enrollment->pendingSecret();
+    if ($secret === null) {
+        http_response_code(404);
+        exit;
+    }
+    $image = $enrollment->qr($secret, (string) $sessionAccount['email']);
+    header('Content-Type: image/svg+xml; charset=utf-8');
+    echo $image;
+    exit;
+}
+
+if ($route === '/security/totp/start' && $method === 'POST') {
+    postAction(static function () use ($repository, $hasTotp, $webauthnConfig): void {
+        if ($hasTotp) {
+            Auth::requireRecentAuthentication((int) $webauthnConfig['recent_auth_seconds']);
+        }
+        (new TotpEnrollment($repository))->start();
+    }, 'Escanea el código QR con tu aplicación de autenticación.', '/security');
+}
+
+if ($route === '/security/totp/enable' && $method === 'POST') {
+    try {
+        Csrf::verify();
+        if ($hasTotp) {
+            Auth::requireRecentAuthentication((int) $webauthnConfig['recent_auth_seconds']);
+        }
+        $enrollment = new TotpEnrollment($repository);
+        $password = is_string($_POST['current_password'] ?? null) ? $_POST['current_password'] : '';
+        $code = is_string($_POST['totp'] ?? null) ? trim($_POST['totp']) : '';
+        $sessionAccount['2fa'] = $enrollment->activate($sessionAccount, $password, $code);
+        $notified = $enrollment->notify((string) $sessionAccount['email']);
+        Auth::refreshCredentials($sessionAccount);
+        Flash::set($notified ? 'success' : 'warning', $notified
+            ? 'Autenticación 2FA activada. Enviamos una notificación al correo de tu cuenta.'
+            : 'Autenticación 2FA activada. No fue posible enviar el aviso por correo.');
+    } catch (Throwable $exception) {
+        Flash::set('error', operationError($exception, 'No se pudo activar la autenticación 2FA.'));
+    }
+    Http::redirect('/security');
+}
+
 $user = Auth::user();
 $balance = $repository->balance(Auth::clientId());
 
@@ -122,9 +185,7 @@ if ($route === '/' && $method === 'GET') {
         'movements' => $repository->movements(Auth::clientId(), 5),
         'withdrawals' => $repository->withdrawals(Auth::clientId(), 5),
         'canTransfer' => $repository->canInitiateTransfers(Auth::clientId()),
-        'securityNotice' => $_SESSION['security_notice'] ?? null,
     ]);
-    unset($_SESSION['security_notice']);
     exit;
 }
 
@@ -302,11 +363,9 @@ if ($route === '/batch' && $method === 'POST') {
 }
 
 if ($route === '/security' && $method === 'GET') {
-    $current = $repository->userById(Auth::id());
-    $secret = (int) ($_SESSION['pending_totp_expires'] ?? 0) > time() ? ($_SESSION['pending_totp'] ?? null) : null;
     View::render('security', [
-        'title' => 'Seguridad', 'balance' => $balance, 'hasTotp' => $current !== false && trim((string) $current['2fa']) !== '',
-        'pendingSecret' => $secret, 'pendingUri' => $secret ? (new TotpService())->uri((string) $secret, (string) ($current['email'] ?? '')) : null,
+        'title' => 'Seguridad', 'balance' => $balance,
+        'pendingSecret' => (new TotpEnrollment($repository))->pendingSecret(),
         'webauthnEnabled' => $webauthn->isEnabled(),
         'passkeys' => $webauthn->isEnabled() ? $passkeys->publicCredentialsForUser(Auth::id()) : [],
     ]);
@@ -333,34 +392,6 @@ if ($route === '/security/password' && $method === 'POST') {
         $sessionAccount['password'] = $hash;
         Auth::refreshCredentials($sessionAccount);
     }, 'Contraseña actualizada.', '/security');
-}
-
-if ($route === '/security/totp/start' && $method === 'POST') {
-    postAction(static function () use ($webauthnConfig): void {
-        Auth::requireRecentAuthentication((int) $webauthnConfig['recent_auth_seconds']);
-        $_SESSION['pending_totp'] = (new TotpService())->generateSecret();
-        $_SESSION['pending_totp_expires'] = min(time() + 300,
-            (int) Auth::user()['authenticated_at'] + (int) $webauthnConfig['recent_auth_seconds']);
-    }, 'Escanea o captura la clave y confirma el código.', '/security');
-}
-
-if ($route === '/security/totp/enable' && $method === 'POST') {
-    postAction(static function () use ($repository, $sessionAccount, $webauthnConfig): void {
-        Auth::requireRecentAuthentication((int) $webauthnConfig['recent_auth_seconds']);
-        $secret = (string) ($_SESSION['pending_totp'] ?? '');
-        if ($secret === '' || (int) ($_SESSION['pending_totp_expires'] ?? 0) <= time()) {
-            throw new RuntimeException('La configuración 2FA venció. Genera una clave nueva.');
-        }
-        $code = Validation::text($_POST['totp'] ?? '', 'Código 2FA', 6);
-        if (!(new TotpService())->verify($secret, $code, 1)) {
-            throw new RuntimeException('El código no coincide. La configuración no fue guardada.');
-        }
-        if (!$repository->replaceTotp(Auth::id(), $secret, $sessionAccount['2fa'])) {
-            throw new RuntimeException('El 2FA cambió durante esta operación. Vuelve a iniciar sesión.');
-        }
-        $sessionAccount['2fa'] = $secret;
-        Auth::refreshCredentials($sessionAccount);
-    }, 'Autenticación 2FA activada.', '/security');
 }
 
 http_response_code(404);

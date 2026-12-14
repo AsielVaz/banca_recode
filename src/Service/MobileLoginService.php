@@ -11,6 +11,7 @@ use Throwable;
 final class MobileLoginService
 {
     private const BLOCKED = 'Inicio de sesion bloqueado por 1 hora debido a exceso de intentos fallidos.';
+    private const ENROLL_TOTP = 'Configura el 2FA en banca.sistema14.com para acceder desde la app.';
 
     public function __construct(
         private readonly PDO $pdo,
@@ -49,7 +50,10 @@ final class MobileLoginService
                 return null;
             }
             $secret = trim((string) ($account['2fa'] ?? ''));
-            if ($secret !== '' && (preg_match('/\A[0-9]{6}\z/', $code) !== 1 || !(new TotpService())->verify($secret, $code, 3))) {
+            if ($secret === '') {
+                return ['estatus' => 'Error', 'metodo' => 'login14', 'mensaje' => self::ENROLL_TOTP];
+            }
+            if (preg_match('/\A[0-9]{6}\z/', $code) !== 1 || !(new TotpService())->verify($secret, $code, 3)) {
                 $repository->logLogin($email, false);
                 return ['estatus' => '2FA no valido', 'metodo' => 'login14'];
             }
@@ -59,7 +63,7 @@ final class MobileLoginService
             $answer = [
                 'estatus' => 'exito',
                 'metodo' => 'login14',
-                'mensaje' => $secret === '' ? '2FA no configurado, modo solo lectura.' : 'Login correcto.',
+                'mensaje' => 'Login correcto.',
                 'token' => $this->tokens->encode((string) $userId),
                 'tokenApp' => $this->tokens->encode($userId . ',' . $clientId . ',' . $date),
             ];
@@ -80,7 +84,7 @@ final class MobileLoginService
                     $device->execute(['token' => $deviceToken, 'id' => $clientId]);
                 }
                 $repository->logLogin($email, true);
-                $this->recordIssuedToken($answer['tokenApp'], $date);
+                $this->recordIssuedToken($answer['tokenApp'], $date, $secret);
                 $this->pdo->commit();
             } catch (Throwable $exception) {
                 if ($this->pdo->inTransaction()) {
@@ -114,18 +118,22 @@ final class MobileLoginService
         if ($issued < $today->modify('-10 days')->format('Y-m-d')) {
             return $error;
         }
-        $registered = $this->pdo->prepare('SELECT 1 FROM mobile_token_registry
-            WHERE token_hash = UNHEX(:hash) AND issued_on = :issued');
-        $registered->execute(['hash' => $this->tokenFingerprint($token), 'issued' => $issued]);
-        if ($registered->fetchColumn() === false) {
-            return $error;
-        }
         $account = (new BankingRepository($this->pdo))->activeSessionAccount((int) $userId);
         if ($account === false || (int) $account['cliente'] !== (int) $clientId) {
             return $error;
         }
+        $secret = trim((string) ($account['2fa'] ?? ''));
+        if ($secret === '') {
+            return $error;
+        }
+        $registered = $this->pdo->prepare('SELECT 1 FROM mobile_token_registry
+            WHERE token_hash = UNHEX(:hash) AND issued_on = :issued');
+        $registered->execute(['hash' => $this->tokenFingerprint($token, $secret), 'issued' => $issued]);
+        if ($registered->fetchColumn() === false) {
+            return $error;
+        }
         $renewed = $this->tokens->encode($userId . ',' . $clientId . ',' . $date);
-        $this->recordIssuedToken($renewed, $date);
+        $this->recordIssuedToken($renewed, $date, $secret);
         return [
             'estatus' => 'exito',
             'metodo' => 'login14',
@@ -134,16 +142,16 @@ final class MobileLoginService
         ];
     }
 
-    private function recordIssuedToken(string $token, string $date): void
+    private function recordIssuedToken(string $token, string $date, string $secret): void
     {
         $insert = $this->pdo->prepare('INSERT INTO mobile_token_registry (token_hash, issued_on)
             VALUES (UNHEX(:hash), :issued)');
-        $insert->execute(['hash' => $this->tokenFingerprint($token), 'issued' => $date]);
+        $insert->execute(['hash' => $this->tokenFingerprint($token, $secret), 'issued' => $date]);
     }
 
-    private function tokenFingerprint(string $token): string
+    private function tokenFingerprint(string $token, string $secret): string
     {
         // Tokens are already encoded or validated by the codec before reaching this method.
-        return hash('sha256', base64_decode(str_replace(' ', '+', $token), true));
+        return hash_hmac('sha256', base64_decode(str_replace(' ', '+', $token), true), $secret);
     }
 }

@@ -39,18 +39,8 @@ final class AuthService
         if ($account === false || $account['cliente'] !== $user['cliente'] || $account['password'] !== $user['password'] || $account['2fa'] !== $user['2fa']) {
             throw new RuntimeException('No fue posible iniciar sesión. Vuelve a intentarlo.');
         }
-        if (password_needs_rehash((string) $user['password'], PASSWORD_DEFAULT) && strlen($password) <= 72 && !str_contains($password, "\0")) {
-            $hash = password_hash($password, PASSWORD_DEFAULT);
-            if (!$this->repository->replacePassword((int) $user['id'], $hash, $user['password'])) {
-                throw new RuntimeException('No fue posible iniciar sesión. Vuelve a intentarlo.');
-            }
-            $user['password'] = $hash;
-        }
         $this->repository->logLogin($email, true);
         Auth::login($user);
-        if ($secret === '') {
-            $_SESSION['security_notice'] = 'Configura 2FA antes de realizar retiros.';
-        }
     }
 
     /** @param array<string,mixed> $account */

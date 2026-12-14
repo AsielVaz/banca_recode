@@ -160,9 +160,13 @@ final class WebAuthnController
         if (!Auth::check()) {
             throw new RuntimeException('Debes iniciar sesión para administrar Passkeys.');
         }
-        if (!Auth::matchesAccount($this->users->activeSessionAccount(Auth::id()))) {
+        $account = $this->users->activeSessionAccount(Auth::id());
+        if (!Auth::matchesAccount($account)) {
             Auth::logout();
             throw new RuntimeException('Vuelve a iniciar sesión para administrar Passkeys.');
+        }
+        if (trim((string) $account['2fa']) === '') {
+            $this->respond(['ok' => false, 'message' => 'Configura el 2FA para administrar Passkeys.'], 403);
         }
     }
 

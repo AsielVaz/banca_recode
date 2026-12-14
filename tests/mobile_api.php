@@ -59,7 +59,8 @@ $assert(hash_equals(substr($encoded, 16, 32), hash_hmac('sha256', $iv . $ciphert
 $assert($pdo->query('SELECT apple_token FROM clientes WHERE id=20')->fetchColumn() === 'push-de-prueba', 'No se conservó el registro del token de notificaciones.');
 
 $legacy = $service->login($legacyEmail, $password, '', null);
-$assert(($legacy['mensaje'] ?? '') === '2FA no configurado, modo solo lectura.', 'No se conservó el acceso de solo lectura.');
+$assert(($legacy['estatus'] ?? '') === 'Error' && !isset($legacy['token']) && !isset($legacy['tokenApp'])
+    && str_contains($legacy['mensaje'], 'Configura el 2FA'), 'Una cuenta sin 2FA recibió acceso móvil.');
 $result = $service->renew($login['tokenApp'], $today);
 $assert(array_keys($result) === ['estatus', 'metodo', 'mensaje', 'tokenApp'] && $result['estatus'] === 'exito'
     && $result['mensaje'] === 'Bienvenido de nuevo' && $codec->decode($result['tokenApp']) === "1,20,{$date}", 'La renovación cambió el contrato.');
@@ -68,7 +69,13 @@ $assert($service->renew($login['token'], $today)['estatus'] === 'Error', 'La ren
 $assert($service->renew($result['tokenApp'], $today)['estatus'] === 'exito', 'El token renovado no se registró.');
 $pdo->exec('UPDATE usuarios SET cliente=21 WHERE id=1');
 $assert($service->renew($login['tokenApp'], $today)['estatus'] === 'Error', 'La renovación aceptó una cartera reasignada.');
+$pdo->exec('UPDATE usuarios SET cliente=20, `2fa`=NULL WHERE id=1');
+$assert($service->renew($login['tokenApp'], $today)['estatus'] === 'Error', 'La renovación aceptó una cuenta sin 2FA.');
+$replaceTotp = $pdo->prepare('UPDATE usuarios SET `2fa` = :secret WHERE id=1');
+$replaceTotp->execute(['secret' => $totp->generateSecret()]);
+$assert($service->renew($login['tokenApp'], $today)['estatus'] === 'Error', 'La renovación aceptó un token de un 2FA reemplazado.');
+$replaceTotp->execute(['secret' => $secret]);
 $pdo->exec('DELETE FROM mobile_token_registry');
-$assert($service->renew($legacy['tokenApp'], $today)['estatus'] === 'Error', 'La renovación aceptó un token sin registro de emisión.');
+$assert($service->renew($login['tokenApp'], $today)['estatus'] === 'Error', 'La renovación aceptó un token sin registro de emisión.');
 
 echo "API móvil correcta: respuestas, 2FA, notificaciones y compatibilidad del token verificadas.\n";

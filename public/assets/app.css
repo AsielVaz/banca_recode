@@ -281,8 +281,6 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .danger { color: var(--danger); }
 .instructions { margin: 24px 0; padding-left: 22px; color: var(--text-secondary); }
 .instructions li { margin: 8px 0; padding-left: 5px; }
-.secret-box { margin: 18px 0; padding: 16px; background: var(--surface-warm); border: 1px solid var(--border); border-radius: 12px; overflow-wrap: anywhere; }
-.secret-box code { display: block; margin: 8px 0; color: var(--orange-deep); font-size: 16px; }
 .receipt-actions { display: flex; align-items: center; gap: 7px; }
 .receipt-actions .button { min-height: 36px; padding: 7px 10px; font-size: 12px; white-space: nowrap; }
 .receipt-pending { color: var(--text-muted); font-size: 12px; white-space: nowrap; }
@@ -308,6 +306,18 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .login-card .primary:hover { background: linear-gradient(135deg, #d94d00, #f56600); }
 .passkey-button { color: #ff8a3b; background: transparent; border-color: #b74c0b; box-shadow: none; }
 .login-card .alert.error { color: #ffc4c8; background: #3a181b; border-color: #742a30; }
+.totp-qr { margin: 16px 0; }
+.totp-qr img { display: block; max-width: 100%; height: auto; margin: 12px auto; background: #fff; border-radius: 8px; }
+.totp-qr summary { cursor: pointer; }
+.totp-qr code { display: block; margin: 8px 0; overflow-wrap: anywhere; }
+.totp-setup .login-logo { width: 74px; height: 74px; margin-bottom: 14px; }
+.totp-setup .totp-qr p { color: #e7ded9; }
+.totp-setup .stack { margin-top: 12px; }
+.totp-setup input { padding-inline-start: 12px; }
+.totp-setup .primary { color: #160b03; }
+.totp-setup .primary, .totp-setup .secondary, .totp-setup summary { min-height: 36px; }
+.totp-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.totp-setup .totp-actions .secondary { color: #f8f4f1; background: #292522; border-color: #67605b; }
 .login-help { margin: 22px auto 0; color: #827973; font-size: 11px; text-align: center; }
 
 /* Passkeys */

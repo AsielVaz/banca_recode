@@ -47,7 +47,7 @@ La variante `api` requiere adaptar el contrato de `src/Service/SpeiGateway.php` 
 
 ## Seguridad y compatibilidad
 
-- Inicia sesión con hashes modernos y también reconoce el hash heredado; después de un acceso válido lo migra automáticamente con `password_hash()`.
+- El inicio de sesión valida los hashes modernos y heredados y conserva el valor de `usuarios.password`.
 - TOTP es compatible con las claves Base32 guardadas en `usuarios.2fa`.
 - Todos los POST requieren CSRF y todas las consultas variables son preparadas.
 - Los traspasos bloquean las filas relevantes y crean cargo/abono dentro de una transacción.
@@ -81,13 +81,19 @@ En ambos despliegues usa `WEBAUTHN_ENABLED=true`, `WEBAUTHN_RP_ID=sistema14.com`
 
 Los índices recomendados están en `database/recommended_indexes.sql`. Deben aplicarse en una ventana de mantenimiento después de medirlos con `EXPLAIN`; la instalación no modifica automáticamente tablas de producción.
 
+## Activación obligatoria de 2FA
+
+Una cuenta sin 2FA puede iniciar sesión en el portal para configurarlo. La pantalla presenta un QR privado que vence en cinco minutos y confirma la activación con el código de la aplicación y la contraseña de la cuenta. La API móvil indica que debe configurarse desde el portal antes de entregar o renovar un token.
+
+Después de guardar el 2FA, el portal envía una notificación a la dirección registrada en `usuarios.email` mediante el transporte de correo de PHP. Configura `SECURITY_MAIL_FROM` con un remitente válido del servidor y verifica el transporte al desplegar. Si el envío no es aceptado, la pantalla de Seguridad avisa al usuario y la activación se conserva.
+
 ## Compatibilidad con la app móvil
 
 - `POST /api/adminLoginApp.php` recibe `usuario`, `password`, `2fa` y `deviceToken` opcional. Conserva los campos y mensajes de acceso y registra el token de notificaciones. Las cuentas con 2FA requieren un código válido. El campo antiguo `tokenFace` no sustituye ese control.
 - `POST /api/loginToken.php` recibe `token` y renueva `tokenApp` dentro de la ventana de diez días si la cuenta y su cartera siguen activas y la emisión está registrada. Conserva la respuesta de éxito y el prefijo de token vencido.
 - `GET /api/dameBancoCatalogoL.php?numero={BIN}` devuelve el cuerpo original del proveedor, incluido `0` cuando no hay coincidencias. Sólo consulta prefijos numéricos de 6 a 8 dígitos.
 
-Antes de activar los accesos móviles, aplica `database/mobile_token_registry.sql` y configura `MOBILE_LEGACY_TOKEN_KEY` en el `.env` privado con el valor exacto que usa `banca_page/api/encriptadorPlus.php`. El formato anterior se conserva para `token` (ID de usuario) y `tokenApp` (`idUsuario,idCliente,AAAA-MM-DD`). El registro guarda sólo la huella y fecha de emisión de `tokenApp`. Los tokens emitidos antes del cambio requieren que el usuario inicie sesión de nuevo una vez. Los servicios heredados que acepten `tokenApp` por su cuenta deben consultar también el registro antes de autorizar operaciones.
+Antes de activar los accesos móviles, aplica `database/mobile_token_registry.sql` y configura `MOBILE_LEGACY_TOKEN_KEY` en el `.env` privado con el valor exacto que usa `banca_page/api/encriptadorPlus.php`. El formato anterior se conserva para `token` (ID de usuario) y `tokenApp` (`idUsuario,idCliente,AAAA-MM-DD`). El registro guarda sólo la huella y fecha de emisión de `tokenApp`. La huella se vincula al 2FA vigente. Los tokens emitidos antes del cambio o antes de un cambio de 2FA requieren iniciar sesión de nuevo. Los servicios heredados que acepten `tokenApp` por su cuenta deben consultar también el registro antes de autorizar operaciones.
 
 Aplica la migración en la base indicada por `DB_DATABASE` en el servidor. La cuenta de la aplicación necesita permisos `SELECT` e `INSERT` sobre `mobile_token_registry`. Una respuesta correcta de `/health` comprueba la conexión con MySQL. El registro de tokens se usa al emitir o renovar un `tokenApp` válido. Si la API devuelve HTTP 503, revisa la entrada `Banca 14 API móvil` del registro de errores de PHP. `MySQL=1146` indica una tabla inexistente y `MySQL=1142` indica un permiso denegado sobre una tabla.
 
