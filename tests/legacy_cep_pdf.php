@@ -30,4 +30,14 @@ if (hash_equals($token, $service->encrypt($movementId))) {
     throw new RuntimeException('El cifrado PDF reutilizó el IV y produjo tokens repetidos.');
 }
 
+foreach (['www.banxico.org.mx', 'banca.sistema14.com', 'ban.sistema14.com'] as $host) {
+    $receipt = "https://{$host}/cep/?folio=ejemplo";
+    if (LegacyCepPdf::verifiedReceiptUrl($receipt) !== $receipt) {
+        throw new RuntimeException('No se conservó un comprobante de un origen autorizado.');
+    }
+}
+if (LegacyCepPdf::verifiedReceiptUrl('https://example.invalid/cep/') !== null) {
+    throw new RuntimeException('Se aceptó un comprobante de un origen ajeno.');
+}
+
 echo "PDF CEP correcto: enlace cifrado compatible con el sistema original.\n";

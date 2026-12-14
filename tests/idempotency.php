@@ -24,4 +24,18 @@ try {
     }
 }
 
+$batchToken = OperationToken::issue('test-batch', 'preview-A');
+$batchReference = OperationToken::reference('test-batch', $batchToken, 1, 'preview-A');
+if (OperationToken::reference('test-batch', $batchToken, 1, 'preview-A') !== $batchReference) {
+    throw new RuntimeException('El folio cambió al reintentar la misma plantilla.');
+}
+try {
+    OperationToken::reference('test-batch', $batchToken, 1, 'preview-B');
+    throw new LogicException('La autorización de una plantilla permitió confirmar otra.');
+} catch (RuntimeException $exception) {
+    if (!str_contains($exception->getMessage(), 'vista previa')) {
+        throw $exception;
+    }
+}
+
 echo "Idempotencia correcta: referencias estables, secuencias separadas y token de un solo uso.\n";

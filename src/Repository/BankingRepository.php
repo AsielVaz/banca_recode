@@ -8,6 +8,8 @@ use PDO;
 
 final class BankingRepository
 {
+    private const WITHDRAWAL_2FA_FAILURE = 'Retiro 2FA Error';
+
     public function __construct(private readonly PDO $pdo)
     {
     }
@@ -71,16 +73,48 @@ final class BankingRepository
         ]);
     }
 
-    public function updatePassword(int $userId, string $hash): void
+    /** @return array<string,mixed>|false */
+    public function activeSessionAccount(int $userId): array|false
     {
-        $statement = $this->pdo->prepare('UPDATE usuarios SET password = :password WHERE id = :id');
-        $statement->execute(['password' => $hash, 'id' => $userId]);
+        $statement = $this->pdo->prepare('SELECT u.id, u.cliente, u.email, u.password, u.`2fa`
+            FROM usuarios u JOIN clientes c ON c.id = u.cliente AND c.activo = 1 WHERE u.id = :id');
+        $statement->execute(['id' => $userId]);
+        return $statement->fetch();
     }
 
-    public function updateTotp(int $userId, ?string $secret): void
+    public function replacePassword(int $userId, string $hash, ?string $previous): bool
     {
-        $statement = $this->pdo->prepare('UPDATE usuarios SET `2fa` = :secret WHERE id = :id');
-        $statement->execute(['secret' => $secret, 'id' => $userId]);
+        $statement = $this->pdo->prepare('UPDATE usuarios SET password = :password WHERE id = :id AND BINARY password <=> :previous');
+        $statement->execute(['password' => $hash, 'id' => $userId, 'previous' => $previous]);
+        return $statement->rowCount() === 1;
+    }
+
+    public function replaceTotp(int $userId, string $secret, ?string $previous): bool
+    {
+        $statement = $this->pdo->prepare('UPDATE usuarios SET `2fa` = :secret WHERE id = :id AND BINARY `2fa` <=> :previous');
+        $statement->execute(['secret' => $secret, 'id' => $userId, 'previous' => $previous]);
+        return $statement->rowCount() === 1;
+    }
+
+    public function failedWithdrawalCodes(int $userId): int
+    {
+        $statement = $this->pdo->prepare('SELECT COUNT(*) FROM logsesiones
+            WHERE usuario = :user AND tipo = :type
+            AND fecha >= DATE(NOW() - INTERVAL 10 MINUTE)
+            AND TIMESTAMP(fecha, hora_i) >= NOW() - INTERVAL 10 MINUTE');
+        $statement->execute(['user' => 'b14:retiro:' . $userId, 'type' => self::WITHDRAWAL_2FA_FAILURE]);
+        return (int) $statement->fetchColumn();
+    }
+
+    public function logFailedWithdrawalCode(int $userId): void
+    {
+        $statement = $this->pdo->prepare("INSERT INTO logsesiones (usuario, agent, ip, hora_i, fecha, tipo, activa)
+            VALUES (:user, 'Banca 14', :ip, CURTIME(), CURDATE(), :type, 'no')");
+        $statement->execute([
+            'user' => 'b14:retiro:' . $userId,
+            'ip' => substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 100),
+            'type' => self::WITHDRAWAL_2FA_FAILURE,
+        ]);
     }
 
     public function balance(int $clientId): float

@@ -21,7 +21,7 @@ $flash = Flash::pull();
             <label>Contraseña<span class="field-shell"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#key"></use></svg><input type="password" name="password" autocomplete="current-password" required></span></label>
             <label>Código 2FA <span class="optional">Sólo si está configurado</span><span class="field-shell"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#shield"></use></svg><input type="text" name="totp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"></span></label>
             <button class="primary wide">Iniciar sesión</button>
-            <?php if ($webauthnEnabled): ?><button class="passkey-button wide" type="button" data-passkey-login data-identity-field="email" data-webauthn-endpoint="<?= View::e(Http::url('/')) ?>"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#key"></use></svg>Entrar con mi passkey</button><p class="passkey-status" data-passkey-status hidden aria-live="polite"></p><?php endif; ?>
+            <?php if ($webauthnEnabled): ?><button class="passkey-button wide" type="button" data-passkey-login data-identity-field="email" data-csrf-token="<?= View::e(Csrf::token()) ?>" data-webauthn-endpoint="<?= View::e(Http::url('/')) ?>"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#key"></use></svg>Entrar con mi passkey</button><p class="passkey-status" data-passkey-status hidden aria-live="polite"></p><?php endif; ?>
         </form>
         <p class="login-help">El acceso está protegido con autenticación de dos factores.</p>
     </section>

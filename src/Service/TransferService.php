@@ -38,6 +38,12 @@ final class TransferService
                 throw new RuntimeException('El traspaso sólo puede realizarse entre carteras del mismo grupo.');
             }
 
+            $operator = $pdo->prepare('SELECT cliente FROM usuarios WHERE id = :user FOR UPDATE');
+            $operator->execute(['user' => $userId]);
+            if ((int) $operator->fetchColumn() !== $originClient) {
+                throw new RuntimeException('La cuenta ya no está autorizada para operar esta cartera.');
+            }
+
             $lock = $pdo->prepare('SELECT id FROM pagos WHERE nombre = :client ORDER BY id DESC LIMIT 1 FOR UPDATE');
             $lock->execute(['client' => $originClient]);
             $lock->fetchColumn();

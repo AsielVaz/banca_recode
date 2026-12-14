@@ -2,8 +2,8 @@
 use Banca\Core\Csrf;
 use Banca\Core\Http;
 ?>
-<?php if ($speiMode === 'disabled'): ?>
-<div class="alert warning">Los retiros SPEI están deshabilitados en esta instalación. Puedes cargar y validar la plantilla, pero el envío quedará en modo simulado.</div>
+<?php if ($speiMode !== 'local_queue'): ?>
+<div class="alert warning">Puedes validar la plantilla. Para autorizar sus retiros se requiere la cola SPEI local.</div>
 <?php endif; ?>
 
 <section class="panel batch-panel">
@@ -16,9 +16,9 @@ use Banca\Core\Http;
         <a class="secondary button template-download" href="<?= Http::url('/batch/template') ?>" download="plantilla.xls">Descargar plantilla XLS</a>
     </div>
 
-    <form method="post" action="<?= Http::url('/batch') ?>" enctype="multipart/form-data" class="batch-form" data-batch-form data-preview-url="<?= Http::url('/batch/preview') ?>" data-lock-submit>
+    <form method="post" action="<?= Http::url('/batch') ?>" enctype="multipart/form-data" class="batch-form" data-batch-form data-preview-url="<?= Http::url('/batch/preview') ?>">
         <?= Csrf::field() ?>
-        <input type="hidden" name="operation" value="<?= htmlspecialchars($operationToken, ENT_QUOTES, 'UTF-8') ?>">
+        <input type="hidden" name="operation" value="">
         <label class="file-drop" for="batch-file">
             <span class="file-drop-title">Seleccionar plantilla.xls</span>
             <span class="file-drop-copy" data-file-label>Archivo XLS original · máximo 50 retiros</span>

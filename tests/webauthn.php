@@ -39,7 +39,35 @@ $users = new BankingRepository($pdo);
 $service = new WebAuthnService($config, $repository);
 
 $assert($config['enabled'] === true, 'WebAuthn no está habilitado.');
-$assert($config['origin'] === 'https://dev2.sistema14.com', 'El origen de Dev2 no es exacto.');
+$profiles = [
+    'https://dev2.sistema14.com' => 'S14DEV2SESSION',
+    'https://banca.sistema14.com' => 'S14BANCASESSION',
+];
+$assert(isset($profiles[$config['origin']]), 'El origen no corresponde a un despliegue autorizado.');
+$otherOrigin = array_values(array_diff(array_keys($profiles), [$config['origin']]))[0];
+$savedServer = $_SERVER;
+try {
+    foreach ($profiles as $origin => $cookie) {
+        $_SERVER['APP_URL'] = $origin;
+        $_SERVER['WEBAUTHN_ORIGIN'] = $origin;
+        $_SERVER['SESSION_NAME'] = $cookie;
+        $assert(WebAuthnConfig::load()['origin'] === $origin, 'El perfil rechazó su origen válido.');
+        $_SERVER['APP_URL'] = $origin . '/login';
+        $expectFailure(WebAuthnConfig::load(...), 'APP_URL', 'Se aceptó una ruta en APP_URL.');
+        $_SERVER['APP_URL'] = $origin;
+        $_SERVER['SESSION_NAME'] = $profiles[array_values(array_diff(array_keys($profiles), [$origin]))[0]];
+        $expectFailure(WebAuthnConfig::load(...), 'SESSION_NAME', 'Se aceptó la cookie del otro despliegue.');
+        $_SERVER['SESSION_NAME'] = $cookie;
+        $_SERVER['SESSION_COOKIE_DOMAIN'] = 'sistema14.com';
+        $expectFailure(WebAuthnConfig::load(...), 'SESSION_COOKIE_DOMAIN', 'Se aceptó compartir la cookie entre subdominios.');
+        unset($_SERVER['SESSION_COOKIE_DOMAIN']);
+    }
+    $_SERVER['APP_URL'] = 'https://dev1.sistema14.com';
+    $_SERVER['WEBAUTHN_ORIGIN'] = 'https://dev1.sistema14.com';
+    $expectFailure(WebAuthnConfig::load(...), 'WEBAUTHN_ORIGIN', 'Se aceptó un subdominio ajeno a los perfiles.');
+} finally {
+    $_SERVER = $savedServer;
+}
 $assert($config['rp_id'] === 'sistema14.com', 'El RP ID compartido no es correcto.');
 $assert($config['user_verification'] === 'required', 'La verificación de usuario no es obligatoria.');
 $assert($config['challenge_ttl'] === 120 && $config['enrollment_ttl'] === 300, 'Los TTL no coinciden con la configuración solicitada.');
@@ -87,9 +115,9 @@ $payload = static function (array $credential, string $challenge, string $origin
     ];
 };
 
-foreach (['https://dev1.sistema14.com', 'http://localhost', 'https://otro.example'] as $invalidOrigin) {
+foreach ([$otherOrigin, 'https://dev1.sistema14.com', 'http://localhost', 'https://otro.example'] as $invalidOrigin) {
     $options = $service->loginOptions($firstUser);
-    $expectFailure(fn () => $service->verifyLogin($payload($first, (string) $options['publicKey']['challenge'], $invalidOrigin)), 'origen', 'Se aceptó un origen distinto de Dev2.');
+    $expectFailure(fn () => $service->verifyLogin($payload($first, (string) $options['publicKey']['challenge'], $invalidOrigin)), 'origen', 'Se aceptó un origen distinto del despliegue.');
 }
 $crossOrigin = $service->loginOptions($firstUser);
 $expectFailure(fn () => $service->verifyLogin($payload($first, (string) $crossOrigin['publicKey']['challenge'], $config['origin'], true)), 'origen', 'Se aceptó crossOrigin=true.');
@@ -142,7 +170,7 @@ try {
     $pdo->rollBack();
 }
 
-$assert(Env::get('SESSION_NAME') === 'S14DEV2SESSION', 'Dev2 no usa una cookie de sesión independiente.');
+$assert(session_name() === $profiles[$config['origin']], 'PHP no usa la cookie de sesión del despliegue.');
 $assert(Env::bool('SESSION_SECURE_COOKIE') && Env::bool('SESSION_COOKIE_HTTPONLY'), 'La cookie de sesión no está protegida.');
 $assert(Env::get('SESSION_COOKIE_DOMAIN', '') === '' && Env::get('SESSION_COOKIE_SAMESITE') === 'Lax', 'El dominio o SameSite de la cookie no es correcto.');
 

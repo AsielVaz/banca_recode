@@ -27,7 +27,7 @@
       method: 'POST',
       credentials: 'same-origin',
       headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
-      body: JSON.stringify(payload),
+      body: JSON.stringify({...payload, csrf_token: element.dataset.csrfToken}),
     });
     let data;
     try { data = await response.json(); } catch { throw new Error('El servidor devolvió una respuesta inesperada.'); }

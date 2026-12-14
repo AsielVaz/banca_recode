@@ -9,6 +9,23 @@ use RuntimeException;
 final class LegacyCepPdf
 {
     private const CIPHER = 'aes-256-cbc';
+    private const RECEIPT_HOSTS = ['www.banxico.org.mx', 'banxico.org.mx', 'banca.sistema14.com', 'ban.sistema14.com'];
+
+    public static function verifiedReceiptUrl(mixed $value): ?string
+    {
+        $url = is_string($value) ? trim($value) : '';
+        if (filter_var($url, FILTER_VALIDATE_URL) === false || str_contains($url, '\\')) {
+            return null;
+        }
+        $parts = parse_url($url);
+        if ($parts === false || strtolower($parts['scheme'] ?? '') !== 'https'
+            || !in_array(strtolower($parts['host'] ?? ''), self::RECEIPT_HOSTS, true)
+            || isset($parts['user']) || isset($parts['pass'])
+            || (isset($parts['port']) && $parts['port'] !== 443)) {
+            return null;
+        }
+        return $url;
+    }
 
     public function url(int $movementId): string
     {

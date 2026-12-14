@@ -31,6 +31,12 @@ $assert($leader !== false, 'No existe un grupo con cartera líder para comprobar
 $destinations = $repository->destinationClients((int) $leader['id']);
 $assert($repository->canInitiateTransfers((int) $leader['id']), 'La cartera líder no fue reconocida como autorizada.');
 $assert($destinations !== [], 'La cartera líder no recibió destinos de su grupo.');
+try {
+    (new TransferService())->execute((int) $leader['id'], (int) $destinations[0]['id'], 0, 0.01, 'Prueba de titularidad');
+    throw new LogicException('Se aceptó un traspaso sin un operador autorizado.');
+} catch (RuntimeException $exception) {
+    $assert(str_contains($exception->getMessage(), 'ya no está autorizada'), 'No se verificó la titularidad dentro de la transacción.');
+}
 foreach ($destinations as $destination) {
     $check = $pdo->prepare('SELECT COUNT(*) FROM clientes WHERE id = :id AND activo = 1 AND grupo = :group_id');
     $check->execute(['id' => $destination['id'], 'group_id' => $leader['grupo']]);

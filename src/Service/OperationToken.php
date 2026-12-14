@@ -12,13 +12,12 @@ final class OperationToken
     private const MAX_TOKENS_PER_SCOPE = 10;
     private const SOURCE_PREFIXES = [1 => 'DE', 2 => 'WK', 3 => 'EN', 4 => 'ZA', 5 => 'TO', 6 => 'KU', 7 => 'UM'];
 
-    public static function issue(string $scope): string
+    public static function issue(string $scope, ?string $fingerprint = null): string
     {
         self::prune();
         $token = bin2hex(random_bytes(16));
-        $_SESSION['_operations'][$scope][$token] = time();
+        $_SESSION['_operations'][$scope][$token] = ['issued' => time(), 'fingerprint' => $fingerprint];
         if (count($_SESSION['_operations'][$scope]) > self::MAX_TOKENS_PER_SCOPE) {
-            asort($_SESSION['_operations'][$scope]);
             $_SESSION['_operations'][$scope] = array_slice(
                 $_SESSION['_operations'][$scope],
                 -self::MAX_TOKENS_PER_SCOPE,
@@ -29,13 +28,17 @@ final class OperationToken
         return $token;
     }
 
-    public static function reference(string $scope, mixed $token, int $sequence = 0): string
+    public static function reference(string $scope, mixed $token, int $sequence = 0, ?string $fingerprint = null): string
     {
         self::prune();
         $token = is_string($token) ? $token : '';
-        $issued = $_SESSION['_operations'][$scope][$token] ?? null;
-        if (!preg_match('/^[a-f0-9]{32}$/', $token) || !is_int($issued)) {
+        $authorization = $_SESSION['_operations'][$scope][$token] ?? null;
+        if (!preg_match('/^[a-f0-9]{32}$/', $token) || $authorization === null) {
             throw new RuntimeException('La autorización de la operación expiró. Actualiza la página antes de intentarlo de nuevo.');
+        }
+        $expectedFingerprint = is_array($authorization) ? ($authorization['fingerprint'] ?? null) : null;
+        if ($fingerprint !== $expectedFingerprint) {
+            throw new RuntimeException('La plantilla no corresponde a la vista previa. Vuelve a validarla antes de autorizar.');
         }
         $key = trim((string) Env::get('APP_KEY', ''));
         $normalizedKey = mb_strtolower($key);
@@ -81,7 +84,8 @@ final class OperationToken
                 unset($operations[$scope]);
                 continue;
             }
-            foreach ($tokens as $token => $issued) {
+            foreach ($tokens as $token => $authorization) {
+                $issued = is_array($authorization) ? ($authorization['issued'] ?? null) : $authorization;
                 if (!is_int($issued) || $issued < $minimum) {
                     unset($tokens[$token]);
                 }

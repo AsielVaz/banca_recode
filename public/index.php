@@ -56,8 +56,12 @@ $passkeys = new PasskeyRepository(Database::connection());
 $webauthn = new WebAuthnService($webauthnConfig, $passkeys);
 
 if (isset($_GET['webauthn'])) {
+    $action = $_GET['webauthn'];
+    if (!is_string($action)) {
+        Http::json(['ok' => false, 'message' => 'Operación WebAuthn no disponible.'], 404);
+    }
     (new WebAuthnController(Database::connection(), $webauthnConfig, $repository, $passkeys, $webauthn))
-        ->handle((string) $_GET['webauthn']);
+        ->handle($action);
 }
 
 /** @param callable():void $callback */
@@ -68,9 +72,18 @@ function postAction(callable $callback, string $success, string $failureRoute): 
         $callback();
         Flash::set('success', $success);
     } catch (Throwable $exception) {
-        Flash::set('error', $exception->getMessage());
+        Flash::set('error', operationError($exception, 'No se pudo completar la operación. Inténtalo de nuevo.'));
     }
     Http::redirect($failureRoute);
+}
+
+function operationError(Throwable $exception, string $fallback): string
+{
+    if (!$exception instanceof PDOException && ($exception instanceof RuntimeException || $exception instanceof InvalidArgumentException)) {
+        return $exception->getMessage();
+    }
+    error_log('Banca 14: ' . $exception::class . ' en ' . basename($exception->getFile()) . ':' . $exception->getLine());
+    return $fallback;
 }
 
 if ($route === '/login' && $method === 'GET') {
@@ -94,6 +107,11 @@ if ($route === '/logout' && $method === 'POST') {
 }
 
 Auth::requireUser();
+$sessionAccount = $repository->activeSessionAccount(Auth::id());
+if (!Auth::matchesAccount($sessionAccount)) {
+    Auth::logout();
+    Http::redirect('/login');
+}
 $user = Auth::user();
 $balance = $repository->balance(Auth::clientId());
 
@@ -119,6 +137,7 @@ if ($route === '/receipts' && $method === 'GET') {
     $pdf = new LegacyCepPdf();
     $withdrawals = array_map(static function (array $withdrawal) use ($pdf): array {
         $withdrawal['pdf_url'] = $pdf->url((int) $withdrawal['id']);
+        $withdrawal['cep'] = LegacyCepPdf::verifiedReceiptUrl($withdrawal['cep']);
         return $withdrawal;
     }, $repository->withdrawals(Auth::clientId(), 300));
     View::render('receipts', ['title' => 'Retiros y comprobantes', 'balance' => $balance, 'withdrawals' => $withdrawals]);
@@ -187,13 +206,14 @@ if ($route === '/bank/resolve' && $method === 'POST') {
         $bank = (new BankResolver($repository))->resolve($account);
         Http::json(['ok' => true, 'bank' => $bank]);
     } catch (Throwable $exception) {
-        Http::json(['ok' => false, 'message' => $exception->getMessage()], 422);
+        Http::json(['ok' => false, 'message' => operationError($exception, 'No se pudo consultar el banco.')], $exception instanceof PDOException ? 503 : 422);
     }
 }
 
 if ($route === '/withdraw' && $method === 'POST') {
     postAction(static function () use ($repository): void {
         $operation = $_POST['operation'] ?? '';
+        $reference = OperationToken::reference('withdraw', $operation);
         $account = Validation::account($_POST['account'] ?? '');
         $bank = (new BankResolver($repository))->resolve($account);
         (new WithdrawalService($repository))->execute(Auth::id(), Auth::clientId(), [
@@ -205,7 +225,7 @@ if ($route === '/withdraw' && $method === 'POST') {
             'phone' => Validation::text($_POST['phone'] ?? '', 'Teléfono', 20, false),
             'bank' => $bank['code'],
             'totp' => Validation::text($_POST['totp'] ?? '', 'Código 2FA', 6),
-            'reference' => OperationToken::reference('withdraw', $operation),
+            'reference' => $reference,
         ]);
         OperationToken::complete('withdraw', $operation);
     }, 'Retiro registrado correctamente.', '/receipts');
@@ -216,7 +236,6 @@ if ($route === '/batch' && $method === 'GET') {
         'title' => 'Retiro por plantilla',
         'balance' => $balance,
         'speiMode' => Env::get('SPEI_MODE', 'disabled'),
-        'operationToken' => OperationToken::issue('batch'),
     ]);
     exit;
 }
@@ -234,9 +253,13 @@ if ($route === '/batch/preview' && $method === 'POST') {
     try {
         Csrf::verify();
         $result = (new BatchTemplateService(new BankResolver($repository)))->parseUpload($_FILES['file'] ?? [], $balance);
+        $canAuthorize = $result['valid'] && Env::get('SPEI_MODE', 'disabled') === 'local_queue';
+        $operation = $canAuthorize ? OperationToken::issue('batch', BatchTemplateService::fingerprint($result['rows'])) : null;
         Http::json([
             'ok' => true,
             'valid' => $result['valid'],
+            'operation' => $operation,
+            'sufficientBalance' => $result['sufficient_balance'],
             'rows' => array_map([BatchTemplateService::class, 'publicRow'], $result['rows']),
             'summary' => [
                 'count' => $result['count'],
@@ -246,37 +269,41 @@ if ($route === '/batch/preview' && $method === 'POST') {
             ],
         ]);
     } catch (Throwable $exception) {
-        Http::json(['ok' => false, 'message' => $exception->getMessage()], 422);
+        Http::json(['ok' => false, 'message' => operationError($exception, 'No se pudo validar la plantilla.')], $exception instanceof PDOException ? 503 : 422);
     }
 }
 
 if ($route === '/batch' && $method === 'POST') {
-    postAction(static function () use ($repository): void {
+    try {
+        Csrf::verify();
         $operation = $_POST['operation'] ?? '';
         $parsed = (new BatchTemplateService(new BankResolver($repository)))->parseUpload(
             $_FILES['file'] ?? [],
-            $repository->balance(Auth::clientId()),
         );
         if (!$parsed['valid']) {
             $errors = array_values(array_filter($parsed['rows'], static fn (array $row): bool => !$row['valid']));
             $first = $errors[0] ?? ['row' => '?', 'error' => 'Error desconocido'];
             throw new RuntimeException("Corrige la fila {$first['row']}: {$first['error']}");
         }
-        $totp = Validation::text($_POST['totp'] ?? '', 'Código 2FA', 6);
-        $service = new WithdrawalService($repository);
+        $fingerprint = BatchTemplateService::fingerprint($parsed['rows']);
+        $rows = [];
         foreach ($parsed['rows'] as $index => $row) {
-            $service->execute(Auth::id(), Auth::clientId(), $row + [
-                'totp' => $totp,
-                'reference' => OperationToken::reference('batch', $operation, $index + 1),
-            ]);
+            $rows[] = $row + ['reference' => OperationToken::reference('batch', $operation, $index + 1, $fingerprint)];
         }
-        OperationToken::complete('batch', $operation);
-    }, 'Retiro por plantilla procesado correctamente.', '/receipts');
+        $totp = Validation::text($_POST['totp'] ?? '', 'Código 2FA', 6);
+        (new WithdrawalService($repository))->executeBatch(Auth::id(), Auth::clientId(), $totp, $rows);
+        // Mantiene los folios estables si se pierde la respuesta después del commit.
+        Flash::set('success', 'La plantilla quedó registrada y pendiente de envío SPEI.');
+        Http::json(['ok' => true, 'redirect' => Http::url('/receipts')]);
+    } catch (Throwable $exception) {
+        $message = operationError($exception, 'No se pudo registrar la plantilla. Vuelve a intentar con el mismo archivo.');
+        Http::json(['ok' => false, 'message' => $message], $exception instanceof PDOException ? 503 : 422);
+    }
 }
 
 if ($route === '/security' && $method === 'GET') {
     $current = $repository->userById(Auth::id());
-    $secret = $_SESSION['pending_totp'] ?? null;
+    $secret = (int) ($_SESSION['pending_totp_expires'] ?? 0) > time() ? ($_SESSION['pending_totp'] ?? null) : null;
     View::render('security', [
         'title' => 'Seguridad', 'balance' => $balance, 'hasTotp' => $current !== false && trim((string) $current['2fa']) !== '',
         'pendingSecret' => $secret, 'pendingUri' => $secret ? (new TotpService())->uri((string) $secret, (string) ($current['email'] ?? '')) : null,
@@ -287,33 +314,52 @@ if ($route === '/security' && $method === 'GET') {
 }
 
 if ($route === '/security/password' && $method === 'POST') {
-    postAction(static function () use ($repository): void {
-        $current = (string) ($_POST['current_password'] ?? '');
-        $new = (string) ($_POST['new_password'] ?? '');
-        if (!(new AuthService($repository))->verifyCurrentPassword(Auth::id(), $current)) {
+    postAction(static function () use ($repository, $sessionAccount): void {
+        $current = is_string($_POST['current_password'] ?? null) ? $_POST['current_password'] : '';
+        $new = is_string($_POST['new_password'] ?? null) ? $_POST['new_password'] : '';
+        if (!(new AuthService($repository))->verifyCurrentPassword($sessionAccount, $current)) {
             throw new RuntimeException('La contraseña actual no es correcta.');
+        }
+        if (strlen($new) > 72 || str_contains($new, "\0")) {
+            throw new RuntimeException('La contraseña nueva excede el tamaño permitido o contiene caracteres inválidos.');
         }
         if (strlen($new) < 12 || !preg_match('/[A-Z]/', $new) || !preg_match('/[a-z]/', $new) || !preg_match('/\d/', $new)) {
             throw new RuntimeException('La nueva contraseña debe tener al menos 12 caracteres, mayúscula, minúscula y número.');
         }
-        $repository->updatePassword(Auth::id(), password_hash($new, PASSWORD_DEFAULT));
+        $hash = password_hash($new, PASSWORD_DEFAULT);
+        if (!$repository->replacePassword(Auth::id(), $hash, $sessionAccount['password'])) {
+            throw new RuntimeException('La contraseña cambió durante esta operación. Vuelve a iniciar sesión.');
+        }
+        $sessionAccount['password'] = $hash;
+        Auth::refreshCredentials($sessionAccount);
     }, 'Contraseña actualizada.', '/security');
 }
 
 if ($route === '/security/totp/start' && $method === 'POST') {
-    postAction(static function (): void {
+    postAction(static function () use ($webauthnConfig): void {
+        Auth::requireRecentAuthentication((int) $webauthnConfig['recent_auth_seconds']);
         $_SESSION['pending_totp'] = (new TotpService())->generateSecret();
+        $_SESSION['pending_totp_expires'] = min(time() + 300,
+            (int) Auth::user()['authenticated_at'] + (int) $webauthnConfig['recent_auth_seconds']);
     }, 'Escanea o captura la clave y confirma el código.', '/security');
 }
 
 if ($route === '/security/totp/enable' && $method === 'POST') {
-    postAction(static function () use ($repository): void {
+    postAction(static function () use ($repository, $sessionAccount, $webauthnConfig): void {
+        Auth::requireRecentAuthentication((int) $webauthnConfig['recent_auth_seconds']);
         $secret = (string) ($_SESSION['pending_totp'] ?? '');
-        if ($secret === '' || !(new TotpService())->verify($secret, (string) ($_POST['totp'] ?? ''), 1)) {
+        if ($secret === '' || (int) ($_SESSION['pending_totp_expires'] ?? 0) <= time()) {
+            throw new RuntimeException('La configuración 2FA venció. Genera una clave nueva.');
+        }
+        $code = Validation::text($_POST['totp'] ?? '', 'Código 2FA', 6);
+        if (!(new TotpService())->verify($secret, $code, 1)) {
             throw new RuntimeException('El código no coincide. La configuración no fue guardada.');
         }
-        $repository->updateTotp(Auth::id(), $secret);
-        unset($_SESSION['pending_totp']);
+        if (!$repository->replaceTotp(Auth::id(), $secret, $sessionAccount['2fa'])) {
+            throw new RuntimeException('El 2FA cambió durante esta operación. Vuelve a iniciar sesión.');
+        }
+        $sessionAccount['2fa'] = $secret;
+        Auth::refreshCredentials($sessionAccount);
     }, 'Autenticación 2FA activada.', '/security');
 }
 

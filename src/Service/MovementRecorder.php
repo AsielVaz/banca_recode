@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Banca\Service;
 
 use Banca\Core\Env;
+use Banca\Core\Validation;
 use PDO;
 use RuntimeException;
 
@@ -20,7 +21,7 @@ final class MovementRecorder
         7 => ['company' => 106, 'account' => 166],
     ];
     /**
-     * @param array{name:string,account:string,amount:float,concept:string,email:string,phone:string,bank:string,totp:string} $data
+     * @param array{name:string,account:string,amount:float,concept:string,email:string,phone:string,bank:string} $data
      * @param array{provider_id:?int,status:string,message:string,cep:?string,queued?:bool} $provider
      * @param array{company:int,account:int}|null $source
      */
@@ -32,6 +33,7 @@ final class MovementRecorder
         if (!OperationToken::isValidReference($reference)) {
             throw new RuntimeException('La referencia idempotente no es válida.');
         }
+        $this->lockActiveClient($pdo, $clientId);
         $data['concept'] = WithdrawalConcept::normalize($data['concept'] ?? '');
 
         $existing = $pdo->prepare('SELECT id FROM pre_ejecuta_plantilla WHERE cliente = :client AND folio = :reference LIMIT 1 FOR UPDATE');
@@ -120,6 +122,76 @@ final class MovementRecorder
         $notification = $pdo->prepare("INSERT INTO mailer_movimientos (cliente,fecha,hora,enviado,mailer_tipo,id_movimiento) VALUES (:client,CURDATE(),CURTIME(),'no','Banca',:movement)");
         $notification->execute(['client' => $clientId, 'movement' => $paymentId]);
         return $withdrawalId;
+    }
+
+    /** @param non-empty-list<array<string, mixed>> $rows */
+    public function recordBatch(PDO $pdo, int $userId, int $clientId, array $rows): void
+    {
+        if (!$pdo->inTransaction() || $rows === []) {
+            throw new RuntimeException('Se requiere una plantilla con retiros y una transacción activa.');
+        }
+
+        // Los traspasos toman el mismo bloqueo de cartera, incluso si es el destino.
+        $this->lockActiveClient($pdo, $clientId);
+
+        // Comparte el bloqueo contable que usa el registro de retiros individuales.
+        $ledger = $pdo->prepare('SELECT id FROM pagos WHERE nombre = :client ORDER BY id DESC LIMIT 1 FOR UPDATE');
+        $ledger->execute(['client' => $clientId]);
+        if ($ledger->fetchColumn() === false) {
+            throw new RuntimeException('El cliente no tiene una cuenta de saldo inicializada.');
+        }
+
+        $existing = $pdo->prepare('SELECT id FROM pre_ejecuta_plantilla WHERE cliente = :client AND folio = :reference LIMIT 1');
+        $pending = [];
+        $totalCents = 0;
+        $references = [];
+        foreach ($rows as $row) {
+            $reference = (string) ($row['reference'] ?? '');
+            if (!OperationToken::isValidReference($reference) || isset($references[$reference])) {
+                throw new RuntimeException('La plantilla contiene una referencia inválida o repetida.');
+            }
+            $references[$reference] = true;
+            $existing->execute(['client' => $clientId, 'reference' => $reference]);
+            if ($existing->fetchColumn() === false) {
+                $row['amount'] = Validation::money($row['amount']);
+                $totalCents += (int) round($row['amount'] * 100);
+                $pending[] = $row;
+            }
+        }
+        if ($pending === []) {
+            return;
+        }
+
+        $sum = $pdo->prepare('SELECT COALESCE(SUM(saldo_acreditable), 0) FROM pagos WHERE nombre = :client');
+        $sum->execute(['client' => $clientId]);
+        if ($totalCents > (int) round((float) $sum->fetchColumn() * 100)) {
+            throw new RuntimeException('El saldo disponible ya no cubre la plantilla.');
+        }
+
+        $source = $this->resolveSourceAccount($pdo);
+        $provider = SpeiGateway::queueResponse();
+        foreach ($pending as $row) {
+            $this->record($pdo, $userId, $clientId, $row, $row['reference'], $provider, $source);
+        }
+    }
+
+    public function assertTransactionalStorage(PDO $pdo): void
+    {
+        $count = $pdo->query("SELECT COUNT(*) FROM information_schema.TABLES
+            WHERE TABLE_SCHEMA = DATABASE() AND ENGINE = 'InnoDB'
+            AND TABLE_NAME IN ('clientes', 'pagos', 'captura_edo_cta', 'pre_ejecuta_plantilla', 'mailer_movimientos')");
+        if ((int) $count->fetchColumn() !== 5) {
+            throw new RuntimeException('El registro de retiros no está disponible en este momento.');
+        }
+    }
+
+    private function lockActiveClient(PDO $pdo, int $clientId): void
+    {
+        $client = $pdo->prepare('SELECT id FROM clientes WHERE id = :client AND activo = 1 FOR UPDATE');
+        $client->execute(['client' => $clientId]);
+        if ($client->fetchColumn() === false) {
+            throw new RuntimeException('La cartera no está activa.');
+        }
     }
 
     /** @return array{company:int,account:int} */

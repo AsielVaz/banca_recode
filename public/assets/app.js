@@ -161,7 +161,9 @@ if (batchForm) {
   const rowsBody = batchForm.querySelector('[data-batch-rows]');
   const totp = batchForm.querySelector('[data-batch-totp]');
   const submit = batchForm.querySelector('[data-batch-submit]');
+  const operation = batchForm.elements.operation;
   let previewRequest;
+  let submitting = false;
 
   const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
   const setStatus = (message, state = '') => {
@@ -175,6 +177,7 @@ if (batchForm) {
     return element;
   };
   const resetAuthorization = () => {
+    operation.value = '';
     totp.disabled = true;
     totp.value = '';
     submit.disabled = true;
@@ -214,17 +217,19 @@ if (batchForm) {
     }
     fileLabel.textContent = file.name;
     setStatus('Leyendo la plantilla y determinando bancos…', 'loading');
-    previewRequest = new AbortController();
+    const request = new AbortController();
+    previewRequest = request;
     const payload = new FormData(batchForm);
     payload.delete('totp');
     try {
       const response = await fetch(batchForm.dataset.previewUrl, {
         method: 'POST',
         body: payload,
-        signal: previewRequest.signal,
+        signal: request.signal,
         headers: { Accept: 'application/json' },
       });
       const result = await response.json();
+      if (request.signal.aborted) return;
       if (!response.ok || !result.ok) throw new Error(result.message || 'No se pudo leer la plantilla.');
 
       renderRows(result.rows);
@@ -233,17 +238,53 @@ if (batchForm) {
       batchForm.querySelector('[data-summary-total]').textContent = money.format(result.summary.total);
       batchForm.querySelector('[data-summary-count]').textContent = String(result.summary.count);
       preview.hidden = false;
-      if (result.valid) {
+      if (result.valid && result.operation) {
+        operation.value = result.operation;
         setStatus('Plantilla validada. Revisa la información y autoriza el envío.', 'success');
         totp.disabled = false;
         submit.disabled = false;
         totp.focus();
-      } else {
+      } else if (!result.sufficientBalance) {
+        setStatus('El saldo disponible no cubre el total de la plantilla. Revisa también las filas marcadas.', 'error');
+      } else if (!result.valid) {
         setStatus('La plantilla contiene errores. Corrige las filas marcadas antes de continuar.', 'error');
+      } else {
+        setStatus('Plantilla válida. La autorización requiere la cola SPEI local.', 'error');
       }
     } catch (error) {
-      if (error.name === 'AbortError') return;
+      if (request.signal.aborted) return;
       setStatus(error.message || 'No se pudo procesar la plantilla.', 'error');
+    }
+  });
+
+  batchForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (submitting || !operation.value) return;
+    submitting = true;
+    const payload = new FormData(batchForm);
+    fileInput.disabled = true;
+    totp.disabled = true;
+    submit.disabled = true;
+    setStatus('Registrando los retiros de la plantilla…', 'loading');
+    try {
+      const response = await fetch(batchForm.action, {
+        method: 'POST',
+        body: payload,
+        headers: { Accept: 'application/json' },
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok) {
+        throw new Error(result.message || 'No se pudo registrar la plantilla.');
+      }
+      window.location.assign(result.redirect);
+    } catch (error) {
+      setStatus(error instanceof SyntaxError ? 'No se pudo confirmar la respuesta. Puedes reintentar con la misma plantilla.' : error.message, 'error');
+      submitting = false;
+      fileInput.disabled = false;
+      submit.disabled = false;
+      totp.disabled = false;
+      totp.value = '';
+      totp.focus();
     }
   });
 }

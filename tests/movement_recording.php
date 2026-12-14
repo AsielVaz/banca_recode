@@ -13,7 +13,8 @@ $assert = static function (bool $condition, string $message): void {
 };
 
 $pdo = Database::connection();
-$candidate = $pdo->query("SELECT u.id AS user_id, u.cliente AS client_id, SUM(p.saldo_acreditable) AS balance FROM usuarios u JOIN pagos p ON p.nombre = u.cliente WHERE u.cliente > 0 GROUP BY u.id, u.cliente HAVING balance > 1 ORDER BY balance DESC LIMIT 1")->fetch();
+(new MovementRecorder())->assertTransactionalStorage($pdo);
+$candidate = $pdo->query("SELECT u.id AS user_id, u.cliente AS client_id, SUM(p.saldo_acreditable) AS balance FROM usuarios u JOIN clientes c ON c.id = u.cliente AND c.activo = 1 JOIN pagos p ON p.nombre = u.cliente GROUP BY u.id, u.cliente HAVING balance > 1 ORDER BY balance DESC LIMIT 1")->fetch();
 $assert($candidate !== false, 'No existe un usuario con saldo para la prueba transaccional.');
 
 $reference = '10HUM' . strtoupper(substr(bin2hex(random_bytes(8)), 0, 15));
@@ -82,4 +83,73 @@ $check = $pdo->prepare('SELECT COUNT(*) FROM pre_ejecuta_plantilla WHERE folio =
 $check->execute(['reference' => $reference]);
 $assert((int) $check->fetchColumn() === 0, 'La prueba dejó información persistida.');
 
-echo "Registro transaccional correcto: retiro, pago y captura enlazados; rollback verificado.\n";
+$batchRows = [];
+for ($i = 0; $i < 2; $i++) {
+    $batchRows[] = ['reference' => '10HUM' . strtoupper(substr(bin2hex(random_bytes(8)), 0, 15))] + $movement;
+}
+$batchRows[1]['account'] = '012000000000000000';
+$batchRows[1]['concept'] = '00123';
+$userId = (int) $candidate['user_id'];
+$clientId = (int) $candidate['client_id'];
+$rollback = new LogicException('Rollback de la prueba de plantilla.');
+try {
+    Database::transaction(static function (PDO $pdo) use ($recorder, $userId, $clientId, $batchRows, $check, $assert, $rollback): void {
+        $recorder->recordBatch($pdo, $userId, $clientId, $batchRows);
+        $recorder->recordBatch($pdo, $userId, $clientId, $batchRows);
+        $snapshot = $pdo->prepare('SELECT plantilla, cliente, nombre, tarjeta, clabe, institucion, monto,
+            fecha_creacion, status, status_banxico, id_stp, folio, estado, status_pre, consulta_cep, cep,
+            espera_liquidacion, email_alterno, usuario_inserta, procesado, telefono_notificacion, concepto,
+            estatus_saldo, id_pago, id_captura_edo FROM pre_ejecuta_plantilla WHERE folio = :reference');
+        foreach ($batchRows as $index => $row) {
+            $check->execute(['reference' => $row['reference']]);
+            $assert((int) $check->fetchColumn() === 1, 'El lote omitió o duplicó un retiro.');
+            $snapshot->execute(['reference' => $row['reference']]);
+            $registered = $snapshot->fetch();
+            $assert($registered !== false, 'No se encontró el registro para comprobar el contrato SPEI.');
+            $expected = [
+                'plantilla' => '0', 'cliente' => (string) $clientId, 'nombre' => $row['name'],
+                'tarjeta' => $index === 0 ? $row['account'] : null, 'clabe' => $index === 1 ? $row['account'] : null,
+                'institucion' => '12', 'monto' => '0.01', 'status' => '0', 'status_banxico' => null,
+                'id_stp' => null, 'folio' => $row['reference'], 'estado' => null, 'status_pre' => null,
+                'consulta_cep' => '0', 'cep' => null, 'espera_liquidacion' => '0', 'email_alterno' => '',
+                'usuario_inserta' => (string) $userId, 'procesado' => '0', 'telefono_notificacion' => '',
+                'concepto' => $index === 0 ? 'Deposito' : '00123', 'estatus_saldo' => '1',
+            ];
+            foreach ($expected as $column => $value) {
+                $actual = $registered[$column] === null ? null : (string) $registered[$column];
+                $assert($actual === $value, "Cambió el campo {$column} del contrato SPEI.");
+            }
+            $assert($registered['fecha_creacion'] !== null && (int) $registered['id_pago'] > 0
+                && (int) $registered['id_captura_edo'] > 0, 'Falta la fecha del retiro o sus enlaces contables.');
+        }
+        throw $rollback;
+    });
+} catch (LogicException $exception) {
+    if ($exception !== $rollback) {
+        throw $exception;
+    }
+}
+foreach ($batchRows as $row) {
+    $check->execute(['reference' => $row['reference']]);
+    $assert((int) $check->fetchColumn() === 0, 'El rollback dejó un retiro de la plantilla registrado.');
+}
+
+$failedRows = $batchRows;
+$failedRows[1]['name'] = new class {
+    public function __toString(): string
+    {
+        throw new LogicException('Fallo controlado al guardar la segunda fila.');
+    }
+};
+try {
+    Database::transaction(static fn (PDO $pdo) => $recorder->recordBatch($pdo, $userId, $clientId, $failedRows));
+    throw new RuntimeException('La plantilla se confirmó pese al fallo de la segunda fila.');
+} catch (LogicException $exception) {
+    $assert($exception->getMessage() === 'Fallo controlado al guardar la segunda fila.', 'La prueba falló antes de llegar a la segunda fila.');
+}
+foreach ($batchRows as $row) {
+    $check->execute(['reference' => $row['reference']]);
+    $assert((int) $check->fetchColumn() === 0, 'El fallo de una fila dejó un retiro registrado.');
+}
+
+echo "Registro transaccional correcto: enlaces, reintentos y rollback de la plantilla verificados.\n";

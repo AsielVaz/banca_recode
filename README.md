@@ -27,6 +27,14 @@ Reimplementación moderna del portal `banca_page`, compatible con PHP 8.3 a 8.5.
 
 En Laragon puede abrirse directamente como `http://localhost/banca/recode/`; el punto de entrada de la raíz redirige internamente a `public`. Para producción sigue siendo preferible configurar el `DocumentRoot` directamente en `C:\laragon\www\banca\recode\public`.
 
+### Conciliación de CEP de Umbrella
+
+Configura `STP_RECONCILIATION_URL` y `STP_RECONCILIATION_KEY` en el entorno privado del servidor. Usa un endpoint HTTPS directo. Si el proveedor sólo ofrece HTTP, se puede activar `STP_RECONCILIATION_ALLOW_HTTP=true` para una ruta protegida de confianza. La llave viaja como parámetro por contrato con el proveedor.
+
+Con PHP CLI 8.3 y cURL, ejecuta primero `php bin/reconcile-stp-cep.php --dry-run`. El comando normal consulta la página 0 y envía la fecha vacía, igual que el proceso anterior. Para una consulta explícita acepta `--fecha=20261210` y `--pagina=0`. El resumen JSON conserva los campos anteriores. `total_actualizados` cuenta folios candidatos, aunque un folio no tenga coincidencia local o ya contenga esos valores.
+
+Instala la entrada de [deploy/stp-cep.crontab](deploy/stp-cep.crontab) en el crontab del usuario del servicio, ajustando las rutas absolutas de PHP, aplicación y bitácora. Da a esa cuenta acceso a la configuración y a las tablas necesarias. Al activar el cron, retira únicamente la programación de `actualizaMovimientosUm.php` para que un solo proceso escriba los CEP de Umbrella. El bloqueo MySQL evita solapamientos entre instancias nuevas conectadas al mismo servidor de base de datos. La entrada se ejecuta cada minuto.
+
 El endpoint `GET /health` comprueba la conexión a la base y responde `200` o `503` sin revelar credenciales ni detalles internos.
 
 ## Modos SPEI
@@ -45,7 +53,7 @@ La variante `api` requiere adaptar el contrato de `src/Service/SpeiGateway.php` 
 - Los traspasos bloquean las filas relevantes y crean cargo/abono dentro de una transacción.
 - Los traspasos sólo pueden iniciarlos carteras activas con `lidera=1`; los destinos se restringen a carteras activas del mismo grupo y se vuelve a validar dentro de la transacción.
 - En retiros, sólo se conserva un concepto compuesto completamente por números (máximo 50 dígitos); cualquier otro valor se registra como `Deposito`.
-- WebAuthn/Passkeys funciona como acceso adicional a contraseña y TOTP. Dev2 usa RP ID `sistema14.com`, origen exacto `https://dev2.sistema14.com`, cookie `S14DEV2SESSION` y reutiliza `usuarios_passkeys` sin copiar claves privadas.
+- WebAuthn/Passkeys funciona como acceso adicional a contraseña y TOTP. Dev2 y Banca usan el RP ID compartido `sistema14.com` y reutilizan `usuarios_passkeys` sin copiar claves privadas. Cada despliegue valida exclusivamente su propio origen.
 - La administración de Passkeys está disponible en Seguridad: registro, listado, cambio de nombre y eliminación con CSRF, propiedad y autenticación reciente.
 - El retiro por plantilla usa el archivo XLS original, carga automáticamente su vista previa y admite hasta 50 filas. Las tarjetas de 16 dígitos se identifican enviando únicamente su BIN de seis dígitos a `old.sistema14.com`; las CLABE se resuelven con el catálogo local.
 - Con un proveedor externo, las operaciones confirmadas antes de un fallo no pueden revertirse; el proveedor debe soportar idempotencia y conciliación.
@@ -62,7 +70,14 @@ Todos son `POST`, devuelven JSON sin caché y se atienden mediante `?webauthn=`:
 - `rename`: requiere sesión, CSRF y propiedad de la credencial.
 - `delete`: además exige autenticación reciente y conservar un método alternativo de acceso.
 
-`WEBAUTHN_HANDLE_SECRET` debe permanecer únicamente en `.env` y coincidir con Dev1. El archivo está excluido de Git.
+Usa estos valores en el `.env` privado del despliegue correspondiente. La cookie queda limitada a su host.
+
+| Entorno | `APP_URL` y `WEBAUTHN_ORIGIN` | `SESSION_NAME` |
+| --- | --- | --- |
+| Dev2 | `https://dev2.sistema14.com` | `S14DEV2SESSION` |
+| Banca | `https://banca.sistema14.com` | `S14BANCASESSION` |
+
+En ambos despliegues usa `WEBAUTHN_ENABLED=true`, `WEBAUTHN_RP_ID=sistema14.com`, `SESSION_COOKIE_DOMAIN=`, cookies Secure y HttpOnly, y SameSite=Lax. Conserva el valor compartido de `WEBAUTHN_HANDLE_SECRET` en la configuración privada y la tabla `usuarios_passkeys` existente. El primer acceso en Banca genera una sesión nueva. El archivo `.env` está excluido de Git.
 
 Los índices recomendados están en `database/recommended_indexes.sql`. Deben aplicarse en una ventana de mantenimiento después de medirlos con `EXPLAIN`; la instalación no modifica automáticamente tablas de producción.
 

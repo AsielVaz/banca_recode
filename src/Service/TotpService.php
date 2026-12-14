@@ -13,9 +13,13 @@ final class TotpService
         if ($secret === '' || strlen($code) !== 6) {
             return false;
         }
+        $key = $this->base32Decode(strtoupper(preg_replace('/\s+/', '', $secret) ?? ''));
+        if ($key === '') {
+            return false;
+        }
         $counter = intdiv(time(), 30);
         for ($offset = -$window; $offset <= $window; $offset++) {
-            if (hash_equals($this->code($secret, $counter + $offset), $code)) {
+            if (hash_equals($this->code($key, $counter + $offset), $code)) {
                 return true;
             }
         }
@@ -33,9 +37,8 @@ final class TotpService
         return "otpauth://totp/{$label}?secret={$secret}&issuer=Banca%2014&digits=6&period=30";
     }
 
-    private function code(string $secret, int $counter): string
+    private function code(string $key, int $counter): string
     {
-        $key = $this->base32Decode(strtoupper(preg_replace('/\s+/', '', $secret) ?? ''));
         $binaryCounter = pack('N2', ($counter >> 32) & 0xffffffff, $counter & 0xffffffff);
         $hash = hash_hmac('sha1', $binaryCounter, $key, true);
         $offset = ord($hash[19]) & 0x0f;

@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 use Banca\Core\Env;
+use Banca\Service\StpCepReconciliation;
 
 require dirname(__DIR__) . '/src/bootstrap.php';
 
@@ -49,6 +50,20 @@ try {
 } finally {
     $release($first, $clientA);
     $release($second, $clientB);
+}
+
+try {
+    if ($getLock($first, StpCepReconciliation::LOCK_NAME, 0) !== 1) {
+        throw new RuntimeException('No se pudo adquirir el bloqueo de prueba para Umbrella.');
+    }
+    $reconciler = new StpCepReconciliation($second, static function (): never {
+        throw new LogicException('Una ejecución solapada llegó a consultar la API.');
+    });
+    if ($reconciler->run('', 0, true)['estatus'] !== 'omitido') {
+        throw new RuntimeException('El cron aceptó una ejecución simultánea.');
+    }
+} finally {
+    $release($first, StpCepReconciliation::LOCK_NAME);
 }
 
 echo "Concurrencia correcta: clientes distintos operan en paralelo y el mismo cliente queda serializado entre conexiones.\n";

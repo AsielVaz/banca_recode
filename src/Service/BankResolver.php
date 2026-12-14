@@ -10,6 +10,7 @@ use RuntimeException;
 final class BankResolver
 {
     private const CARD_LOOKUP_URL = 'https://old.sistema14.com/plus/sistema/api/getBanco.php';
+    private const MAX_RESPONSE_BYTES = 65536;
 
     /** @var array<string, array{code:string,name:string,source:string}> */
     private array $cardCache = [];
@@ -44,33 +45,41 @@ final class BankResolver
         if ($curl === false) {
             throw new RuntimeException('No fue posible iniciar la consulta del banco.');
         }
+        $response = '';
         curl_setopt_array($curl, [
-            CURLOPT_RETURNTRANSFER => true,
             CURLOPT_CONNECTTIMEOUT => 4,
             CURLOPT_TIMEOUT => 10,
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_HTTPHEADER => ['Accept: application/json', 'Accept-Version: 3'],
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$response): int {
+                $length = strlen($chunk);
+                if (strlen($response) + $length > self::MAX_RESPONSE_BYTES) {
+                    return 0;
+                }
+                $response .= $chunk;
+                return $length;
+            },
         ]);
-        $response = curl_exec($curl);
+        $received = curl_exec($curl);
         $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
-        $error = curl_error($curl);
-        if (!is_string($response) || $response === '' || $status !== 200) {
-            throw new RuntimeException('No fue posible determinar el banco de la tarjeta.' . ($error !== '' ? ' ' . $error : ''));
+        if ($received === false || $response === '' || $status !== 200) {
+            throw new RuntimeException('No fue posible determinar el banco de la tarjeta.');
         }
         try {
             $payload = json_decode($response, true, 32, JSON_THROW_ON_ERROR);
         } catch (\JsonException) {
             throw new RuntimeException('El servicio de bancos devolvió una respuesta inválida.');
         }
-        $rawCode = preg_replace('/\D+/', '', (string) ($payload['bank']['code'] ?? '')) ?? '';
-        if ($rawCode === '' || strlen($rawCode) > 3) {
+        $rawCode = $payload['bank']['code'] ?? '';
+        if ((!is_int($rawCode) && !is_string($rawCode)) || preg_match('/\A[0-9]{1,3}\z/', trim((string) $rawCode)) !== 1) {
             throw new RuntimeException('Banco no reconocido para la tarjeta indicada.');
         }
-        $code = str_pad($rawCode, 3, '0', STR_PAD_LEFT);
+        $code = str_pad(trim((string) $rawCode), 3, '0', STR_PAD_LEFT);
         $bank = $this->fromCatalog($code, 'API Sistema 14');
-        $apiName = trim((string) ($payload['bank']['name'] ?? ''));
+        $apiName = $payload['bank']['name'] ?? '';
+        $apiName = is_string($apiName) ? trim($apiName) : '';
         if ($apiName !== '') {
             $bank['name'] = $apiName;
         }

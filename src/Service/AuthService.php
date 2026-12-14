@@ -35,8 +35,16 @@ final class AuthService
             $this->repository->logLogin($email, false);
             throw new RuntimeException($validPassword && !$validTotp ? 'El código 2FA no es válido.' : 'Correo o contraseña incorrectos.');
         }
-        if (password_needs_rehash((string) $user['password'], PASSWORD_DEFAULT)) {
-            $this->repository->updatePassword((int) $user['id'], password_hash($password, PASSWORD_DEFAULT));
+        $account = $this->repository->activeSessionAccount((int) $user['id']);
+        if ($account === false || $account['cliente'] !== $user['cliente'] || $account['password'] !== $user['password'] || $account['2fa'] !== $user['2fa']) {
+            throw new RuntimeException('No fue posible iniciar sesión. Vuelve a intentarlo.');
+        }
+        if (password_needs_rehash((string) $user['password'], PASSWORD_DEFAULT) && strlen($password) <= 72 && !str_contains($password, "\0")) {
+            $hash = password_hash($password, PASSWORD_DEFAULT);
+            if (!$this->repository->replacePassword((int) $user['id'], $hash, $user['password'])) {
+                throw new RuntimeException('No fue posible iniciar sesión. Vuelve a intentarlo.');
+            }
+            $user['password'] = $hash;
         }
         $this->repository->logLogin($email, true);
         Auth::login($user);
@@ -45,10 +53,10 @@ final class AuthService
         }
     }
 
-    public function verifyCurrentPassword(int $userId, string $password): bool
+    /** @param array<string,mixed> $account */
+    public function verifyCurrentPassword(array $account, string $password): bool
     {
-        $user = $this->repository->userById($userId);
-        return $user !== false && $this->verifyPassword($password, (string) $user['password'], (string) $user['email']);
+        return $this->verifyPassword($password, (string) $account['password'], (string) $account['email']);
     }
 
     private function verifyPassword(string $plain, string $stored, string $email): bool

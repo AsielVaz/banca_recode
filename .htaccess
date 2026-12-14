@@ -1,4 +1,4 @@
-Options -Indexes
+Options -Indexes -MultiViews
 DirectoryIndex index.php
 
 # Anula el handler ea-php56 heredado del proyecto antiguo. En Laragon PHP se
@@ -14,7 +14,7 @@ RewriteEngine On
 
 # Nunca sirve código, dependencias, pruebas, respaldos, bitácoras o metadatos
 # internos aunque el DocumentRoot apunte por error a la raíz del proyecto.
-RewriteRule ^(?:src|views|vendor|storage|tests|database|docs)(?:/|$) - [F,L,NC]
+RewriteRule ^(?:src|views|vendor|storage|tests|database|docs|bin|deploy)(?:/|$) - [F,L,NC]
 
 <FilesMatch "^(?:composer\.(?:json|lock)|README(?:\..*)?|phpunit(?:\..*)?|.*\.(?:dist|ini|log|md|sql|sqlite|bak|old))$">
     Require all denied
@@ -40,7 +40,13 @@ RewriteRule ^(?:src|views|vendor|storage|tests|database|docs)(?:/|$) - [F,L,NC]
 </IfModule>
 
 # Permite servir la aplicación desde /recode sin exponer src, views o .env.
-RewriteRule ^assets/(.*)$ public/assets/$1 [L]
+RewriteRule ^assets/([a-z0-9_-]+\.(?:css|js|svg|png|xls|ico|webp|woff2|jpe?g))$ public/assets/$1 [L,NC]
+RewriteRule ^assets(?:/|$) - [F,L,NC]
+RewriteRule ^public/assets/(?![a-z0-9_-]+\.(?:css|js|svg|png|xls|ico|webp|woff2|jpe?g)$) - [F,L,NC]
+
+# Sólo los controladores públicos y los recursos estáticos se sirven como archivos.
+RewriteCond %{REQUEST_FILENAME} -f
+RewriteRule !^(?:index\.php|public/index\.php|public/assets/[a-z0-9_-]+\.(?:css|js|svg|png|xls|ico|webp|woff2|jpe?g))$ - [F,L,NC]
 
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d

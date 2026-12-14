@@ -152,9 +152,30 @@ final class PasskeyRepository
 
     public function delete(int $id, int $userId): bool
     {
-        $statement = $this->pdo->prepare('DELETE FROM usuarios_passkeys WHERE id=:id AND id_usuario=:user');
-        $statement->execute(['id' => $id, 'user' => $userId]);
-        return $statement->rowCount() === 1;
+        $this->pdo->beginTransaction();
+        try {
+            // Serializa los cambios del conjunto de credenciales igual que el alta.
+            $user = $this->pdo->prepare('SELECT password FROM usuarios WHERE id = :id FOR UPDATE');
+            $user->execute(['id' => $userId]);
+            $account = $user->fetch();
+            if ($account === false) {
+                $this->pdo->rollBack();
+                return false;
+            }
+            if ($this->countForUser($userId) <= 1 && trim((string) $account['password']) === '') {
+                throw new RuntimeException('No puedes eliminar tu único método de acceso sin configurar una alternativa.');
+            }
+            $statement = $this->pdo->prepare('DELETE FROM usuarios_passkeys WHERE id=:id AND id_usuario=:user');
+            $statement->execute(['id' => $id, 'user' => $userId]);
+            $deleted = $statement->rowCount() === 1;
+            $this->pdo->commit();
+            return $deleted;
+        } catch (Throwable $exception) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $exception;
+        }
     }
 
     public function countForUser(int $userId): int
