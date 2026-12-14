@@ -14,9 +14,9 @@
         <?php endforeach; ?>
     </select>
 </div>
-<label>Monto MXN<input name="amount" inputmode="decimal" placeholder="0.00" autocomplete="off" data-money-input required></label>
+<label><span id="transfer-amount-label">Monto MXN</span><input name="amount" inputmode="decimal" placeholder="0.00" autocomplete="off" data-money-input data-money-max-cents="<?= $maximumAmountCents ?>" aria-labelledby="transfer-amount-label" aria-describedby="transfer-amount-limit" required><span class="field-status" data-money-limit-status role="status"></span></label>
 <label>Concepto <span class="optional">Opcional</span><textarea name="detail" maxlength="500" rows="3" placeholder="Si lo dejas vacío se registrará como Deposito"></textarea></label>
-<div class="summary-line"><span>Disponible</span><strong>$<?= number_format((float) $balance, 2) ?></strong></div>
+<div class="summary-line" id="transfer-amount-limit"><span>Disponible para traspasar</span><strong>$<?= number_format($maximumAmountCents / 100, 2) ?></strong></div>
 <button class="primary wide">Confirmar traspaso</button>
 </form></section>
 <?php endif; ?>

@@ -234,6 +234,7 @@ if ($route === '/transfer' && $method === 'GET') {
     View::render('transfer', [
         'title' => 'Traspaso entre carteras',
         'balance' => $balance,
+        'maximumAmountCents' => (int) round(max(0.0, $balance) * 100),
         'clients' => $repository->destinationClients(Auth::clientId()),
         'canTransfer' => $repository->canInitiateTransfers(Auth::clientId()),
     ]);
