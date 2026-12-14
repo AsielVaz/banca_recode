@@ -35,7 +35,12 @@ final class TransferService
                 throw new RuntimeException('Sólo una cartera líder de un grupo puede realizar traspasos.');
             }
             if ((int) ($destination['grupo'] ?? 0) !== $originGroup) {
-                throw new RuntimeException('El traspaso sólo puede realizarse entre carteras del mismo grupo.');
+                $exception = $pdo->prepare('SELECT 1 FROM transfer_exceptions
+                    WHERE origin_client_id = :origin AND destination_client_id = :destination FOR UPDATE');
+                $exception->execute(['origin' => $originClient, 'destination' => $destinationClient]);
+                if ($exception->fetchColumn() === false) {
+                    throw new RuntimeException('Las carteras deben pertenecer al mismo grupo o tener una excepción autorizada.');
+                }
             }
 
             $operator = $pdo->prepare('SELECT cliente FROM usuarios WHERE id = :user FOR UPDATE');

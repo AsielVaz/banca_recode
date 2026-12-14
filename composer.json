@@ -11,7 +11,9 @@
     "shuchkin/simplexls": "^1.0",
     "lbuchs/webauthn": "^2.2",
     "chillerlan/php-qrcode": "^5.0.5",
-    "shuchkin/simplexlsxgen": "^1.5"
+    "shuchkin/simplexlsxgen": "^1.5",
+    "dompdf/dompdf": "^3.1",
+    "phpmailer/phpmailer": "^7.5"
   },
   "autoload": {
     "psr-4": {"Banca\\": "src/"}

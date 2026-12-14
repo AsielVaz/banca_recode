@@ -20,7 +20,7 @@ RewriteEngine On
 </IfModule>
 RewriteRule ^assets/(?![a-z0-9_-]+\.(?:css|js|svg|png|xls|ico|webp|woff2|jpe?g)$) - [F,L,NC]
 RewriteCond %{REQUEST_FILENAME} -f
-RewriteRule !^(?:index\.php|assets/[a-z0-9_-]+\.(?:css|js|svg|png|xls|ico|webp|woff2|jpe?g)|api/(?:adminLoginApp|loginToken|dameBancoCatalogoL)\.php)$ - [F,L,NC]
+RewriteRule !^(?:index\.php|assets/[a-z0-9_-]+\.(?:css|js|svg|png|xls|ico|webp|woff2|jpe?g)|api/(?:adminLoginApp|loginToken|dameBancoCatalogoL|stpRefund)\.php)$ - [F,L,NC]
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule ^ index.php [QSA,L]

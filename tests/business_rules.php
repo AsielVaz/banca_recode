@@ -38,9 +38,10 @@ try {
     $assert(str_contains($exception->getMessage(), 'ya no está autorizada'), 'No se verificó la titularidad dentro de la transacción.');
 }
 foreach ($destinations as $destination) {
-    $check = $pdo->prepare('SELECT COUNT(*) FROM clientes WHERE id = :id AND activo = 1 AND grupo = :group_id');
-    $check->execute(['id' => $destination['id'], 'group_id' => $leader['grupo']]);
-    $assert((int) $check->fetchColumn() === 1, 'Se expuso una cartera de otro grupo como destino.');
+    $check = $pdo->prepare('SELECT COUNT(*) FROM clientes c WHERE c.id = :id AND c.activo = 1 AND (c.grupo = :group_id
+        OR EXISTS (SELECT 1 FROM transfer_exceptions e WHERE e.origin_client_id = :origin AND e.destination_client_id = c.id))');
+    $check->execute(['id' => $destination['id'], 'group_id' => $leader['grupo'], 'origin' => $leader['id']]);
+    $assert((int) $check->fetchColumn() === 1, 'Se expuso una cartera de otro grupo sin excepción.');
 }
 
 $nonLeader = $pdo->query('SELECT origin.id, destination.id destination_id FROM clientes origin JOIN clientes destination ON destination.grupo = origin.grupo AND destination.id <> origin.id AND destination.activo = 1 WHERE origin.activo = 1 AND origin.lidera <> 1 AND origin.grupo <> 0 ORDER BY origin.id LIMIT 1')->fetch();
@@ -55,17 +56,17 @@ try {
     }
 }
 
-$crossGroup = $pdo->prepare('SELECT id FROM clientes WHERE activo = 1 AND grupo <> 0 AND grupo <> :group_id ORDER BY id LIMIT 1');
-$crossGroup->execute(['group_id' => $leader['grupo']]);
+$crossGroup = $pdo->prepare('SELECT c.id FROM clientes c WHERE c.activo = 1 AND c.grupo <> 0 AND c.grupo <> :group_id
+    AND NOT EXISTS (SELECT 1 FROM transfer_exceptions e WHERE e.origin_client_id = :origin AND e.destination_client_id = c.id)
+    ORDER BY c.id LIMIT 1');
+$crossGroup->execute(['group_id' => $leader['grupo'], 'origin' => $leader['id']]);
 $crossGroupId = $crossGroup->fetchColumn();
 $assert($crossGroupId !== false, 'No existe una cartera de otro grupo para comprobar el aislamiento.');
 try {
     (new TransferService())->execute((int) $leader['id'], (int) $crossGroupId, 0, 0.01, 'Prueba entre grupos');
-    throw new RuntimeException('Una cartera líder pudo transferir a otro grupo.');
+    throw new LogicException('Una cartera líder pudo transferir a otro grupo.');
 } catch (RuntimeException $exception) {
-    if (str_contains($exception->getMessage(), 'pudo transferir')) {
-        throw $exception;
-    }
+    $assert(str_contains($exception->getMessage(), 'mismo grupo'), 'El servidor no rechazó el cruce de grupos sin excepción.');
 }
 
 echo "Reglas de negocio correctas: traspasos por líder dentro del grupo y conceptos normalizados.\n";

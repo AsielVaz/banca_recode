@@ -37,6 +37,14 @@ Instala la entrada de [deploy/stp-cep.crontab](deploy/stp-cep.crontab) en el cro
 
 El endpoint `GET /health` comprueba la conexión a la base y responde `200` o `503` sin revelar credenciales ni detalles internos.
 
+### Cron web de devoluciones STP
+
+Aplica `database/stp_refunds.sql`, ejecuta `composer install` y configura `STP_REFUND_API_KEY` en el `.env` privado con 64 caracteres hexadecimales aleatorios. Configura también `SECURITY_MAIL_FROM` y el transporte de correo de PHP. Retira la programación de `valida_retiros.php` antes de habilitar el cron web en la misma base. El script anterior no coordina sus abonos con el nuevo proceso.
+
+Programa una petición HTTPS `GET /api/stpRefund.php?api_key=…` desde tu programador. Si guardas la llave en un archivo privado sin salto de línea, puedes usar `curl --fail-with-body --get --data-urlencode 'api_key@/ruta/privada/stp-refund.key' https://banca.sistema14.com/api/stpRefund.php`. Configura el proxy, el servidor y el monitor para que no registren el parámetro `api_key`.
+
+Cada llamada abona como máximo un retiro, empezando por el menor ID que cumpla el criterio original. El cargo fallido queda marcado como procesado y el abono, la captura y la notificación quedan enlazados. El comprobante PDF se envía al correo registrado de la cartera después de confirmar el abono. Si el transporte no acepta el comprobante, se reintenta en llamadas posteriores. Si se detecta un abono del script anterior para un retiro todavía elegible, el registro debe conciliarse antes de continuar.
+
 ## Modos SPEI
 
 - `disabled`: bloquea retiros antes de escribir en base de datos. Es el valor seguro inicial.
@@ -57,7 +65,7 @@ La vista previa comprueba el monto de cada fila y la suma del archivo por destin
 - TOTP es compatible con las claves Base32 guardadas en `usuarios.2fa`.
 - Todos los POST requieren CSRF y todas las consultas variables son preparadas.
 - Los traspasos bloquean las filas relevantes y crean cargo/abono dentro de una transacción.
-- Los traspasos sólo pueden iniciarlos carteras activas con `lidera=1`; los destinos se restringen a carteras activas del mismo grupo y se vuelve a validar dentro de la transacción.
+- Los traspasos requieren una cartera de origen activa, líder y asignada a un grupo. El destino debe estar activo y pertenecer al mismo grupo o estar autorizado para ese origen en `transfer_exceptions`. Aplica `database/transfer_exceptions.sql` antes de desplegar. La migración registra la excepción 117 → 176. La autorización se vuelve a comprobar dentro de la transacción.
 - En retiros, sólo se conserva un concepto compuesto completamente por números (máximo 50 dígitos); cualquier otro valor se registra como `Deposito`.
 - WebAuthn/Passkeys funciona como acceso adicional a contraseña y TOTP. Dev2 y Banca usan el RP ID compartido `sistema14.com` y reutilizan `usuarios_passkeys` sin copiar claves privadas. Cada despliegue valida exclusivamente su propio origen.
 - La administración de Passkeys está disponible en Seguridad: registro, listado, cambio de nombre y eliminación con CSRF, propiedad y autenticación reciente.

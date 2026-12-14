@@ -230,7 +230,14 @@ final class BankingRepository
     /** @return list<array<string, mixed>> */
     public function destinationClients(int $currentClient): array
     {
-        $statement = $this->pdo->prepare('SELECT destination.id, destination.nombre FROM clientes AS origin INNER JOIN clientes AS destination ON destination.grupo = origin.grupo WHERE origin.id = :current AND origin.activo = 1 AND origin.lidera = 1 AND origin.grupo IS NOT NULL AND origin.grupo <> 0 AND destination.activo = 1 AND destination.id <> origin.id ORDER BY destination.nombre');
+        $statement = $this->pdo->prepare('SELECT destination.id, destination.nombre
+            FROM clientes AS origin
+            JOIN clientes AS destination ON destination.activo = 1 AND destination.id <> origin.id
+            WHERE origin.id = :current AND origin.activo = 1 AND origin.lidera = 1 AND origin.grupo <> 0
+            AND (destination.grupo = origin.grupo OR EXISTS (
+                SELECT 1 FROM transfer_exceptions AS exception
+                WHERE exception.origin_client_id = origin.id AND exception.destination_client_id = destination.id
+            )) ORDER BY destination.nombre');
         $statement->execute(['current' => $currentClient]);
         return $statement->fetchAll();
     }

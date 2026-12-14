@@ -43,11 +43,11 @@ RewriteRule ^(?:src|views|vendor|storage|tests|database|docs|bin|deploy)(?:/|$) 
 RewriteRule ^assets/([a-z0-9_-]+\.(?:css|js|svg|png|xls|ico|webp|woff2|jpe?g))$ public/assets/$1 [L,NC]
 RewriteRule ^assets(?:/|$) - [F,L,NC]
 RewriteRule ^public/assets/(?![a-z0-9_-]+\.(?:css|js|svg|png|xls|ico|webp|woff2|jpe?g)$) - [F,L,NC]
-RewriteRule ^api/(adminLoginApp\.php|loginToken\.php|dameBancoCatalogoL\.php)$ public/api/$1 [L]
+RewriteRule ^api/(adminLoginApp\.php|loginToken\.php|dameBancoCatalogoL\.php|stpRefund\.php)$ public/api/$1 [L]
 
 # Sólo los controladores públicos y los recursos estáticos se sirven como archivos.
 RewriteCond %{REQUEST_FILENAME} -f
-RewriteRule !^(?:index\.php|public/index\.php|public/assets/[a-z0-9_-]+\.(?:css|js|svg|png|xls|ico|webp|woff2|jpe?g)|public/api/(?:adminLoginApp|loginToken|dameBancoCatalogoL)\.php)$ - [F,L,NC]
+RewriteRule !^(?:index\.php|public/index\.php|public/assets/[a-z0-9_-]+\.(?:css|js|svg|png|xls|ico|webp|woff2|jpe?g)|public/api/(?:adminLoginApp|loginToken|dameBancoCatalogoL|stpRefund)\.php)$ - [F,L,NC]
 
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
