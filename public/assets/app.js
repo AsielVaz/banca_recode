@@ -44,6 +44,11 @@ document.querySelectorAll('[data-lock-submit]').forEach((form) => {
   });
 });
 
+const setOperationStatus = (status, message, state = '') => {
+  status.querySelector('[data-status-text]').textContent = message;
+  status.dataset.state = state;
+};
+
 const contactPicker = document.querySelector('#contact-picker');
 if (contactPicker) {
   contactPicker.addEventListener('change', () => {
@@ -59,11 +64,32 @@ if (contactPicker) {
   });
 }
 
-const accountInput = document.querySelector('input[name="account"]');
-if (accountInput) {
-  const bankDisplay = accountInput.form.querySelector('[data-bank-display]');
-  const bankStatus = accountInput.form.querySelector('[data-bank-status]');
+const withdrawForm = document.querySelector('[data-withdraw-form]');
+if (withdrawForm) {
+  const accountInput = withdrawForm.elements.account;
+  const bankDisplay = withdrawForm.querySelector('[data-bank-display]');
+  const bankStatus = withdrawForm.querySelector('[data-bank-status]');
+  const submit = withdrawForm.querySelector('button[type="submit"]');
+  const submitStatus = withdrawForm.querySelector('[data-withdraw-status]');
   let bankRequest;
+  let submitting = false;
+
+  withdrawForm.addEventListener('submit', (event) => {
+    if (event.defaultPrevented || submitting) {
+      event.preventDefault();
+      return;
+    }
+    submitting = true;
+    submit.disabled = true;
+    setOperationStatus(submitStatus, 'Registrando el retiro…', 'loading');
+  });
+  window.addEventListener('pageshow', (event) => {
+    if (!event.persisted || !submitting) return;
+    submitting = false;
+    submit.disabled = false;
+    setOperationStatus(submitStatus, '');
+  });
+
   accountInput.addEventListener('input', async () => {
     bankRequest?.abort();
     accountInput.value = accountInput.value.replace(/\D/g, '').slice(0, 18);
@@ -73,18 +99,17 @@ if (accountInput) {
     const account = accountInput.value;
     if (![16, 18].includes(account.length)) {
       bankDisplay.placeholder = 'Esperando tarjeta o CLABE';
-      bankStatus.textContent = account.length > 0
+      setOperationStatus(bankStatus, account.length > 0
         ? 'Ingresa 16 dígitos de tarjeta o 18 de CLABE.'
-        : 'Ingresa los 16 o 18 dígitos para identificar el banco.';
+        : 'Ingresa los 16 o 18 dígitos para identificar el banco.');
       return;
     }
 
     bankDisplay.placeholder = 'Identificando banco…';
     accountInput.setCustomValidity('Espera a que se identifique el banco.');
-    bankStatus.textContent = account.length === 18
-      ? 'Consultando los primeros 3 dígitos de la CLABE en el catálogo…'
-      : 'Consultando el banco de la tarjeta en Sistema 14…';
-    bankRequest = new AbortController();
+    setOperationStatus(bankStatus, 'Identificando el banco…', 'loading');
+    const request = new AbortController();
+    bankRequest = request;
     const payload = new FormData();
     payload.append('_csrf', accountInput.form.elements._csrf.value);
     payload.append('account', account);
@@ -92,23 +117,22 @@ if (accountInput) {
       const response = await fetch(accountInput.form.dataset.bankResolveUrl, {
         method: 'POST',
         body: payload,
-        signal: bankRequest.signal,
+        signal: request.signal,
         headers: { Accept: 'application/json' },
       });
       const result = await response.json();
       if (!response.ok || !result.ok) throw new Error(result.message || 'Banco no reconocido.');
-      if (accountInput.value !== account) return;
+      if (request.signal.aborted || accountInput.value !== account) return;
       bankDisplay.value = result.bank.name;
       bankDisplay.dataset.bankCode = result.bank.code;
       accountInput.setCustomValidity('');
-      bankStatus.textContent = `${result.bank.name} · identificado automáticamente (${result.bank.source})`;
+      setOperationStatus(bankStatus, `${result.bank.name} · identificado automáticamente (${result.bank.source})`);
     } catch (error) {
-      if (error.name === 'AbortError') return;
-      if (accountInput.value !== account) return;
+      if (request.signal.aborted || accountInput.value !== account) return;
       bankDisplay.value = '';
       bankDisplay.placeholder = 'Banco no identificado';
       accountInput.setCustomValidity(error.message || 'No se pudo identificar el banco.');
-      bankStatus.textContent = error.message || 'No se pudo consultar el banco.';
+      setOperationStatus(bankStatus, error.message || 'No se pudo consultar el banco.', 'error');
     }
   });
 }
@@ -161,15 +185,13 @@ if (batchForm) {
   const rowsBody = batchForm.querySelector('[data-batch-rows]');
   const totp = batchForm.querySelector('[data-batch-totp]');
   const submit = batchForm.querySelector('[data-batch-submit]');
+  const submitStatus = batchForm.querySelector('[data-batch-submit-status]');
   const operation = batchForm.elements.operation;
   let previewRequest;
   let submitting = false;
 
   const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
-  const setStatus = (message, state = '') => {
-    status.textContent = message;
-    status.dataset.state = state;
-  };
+  const setStatus = (message, state) => setOperationStatus(status, message, state);
   const cell = (value, className = '') => {
     const element = document.createElement('td');
     element.textContent = String(value ?? '');
@@ -190,7 +212,7 @@ if (batchForm) {
       row.append(
         cell(item.row),
         cell(item.name),
-        cell(item.account, 'account-mask'),
+        cell(item.account, 'batch-account-number'),
       );
       const bank = cell(item.bank || 'No identificado');
       if (item.bank_source) bank.title = `Origen: ${item.bank_source}`;
@@ -208,6 +230,8 @@ if (batchForm) {
   fileInput.addEventListener('change', async () => {
     previewRequest?.abort();
     preview.hidden = true;
+    rowsBody.replaceChildren();
+    setOperationStatus(submitStatus, '');
     resetAuthorization();
     const file = fileInput.files?.[0];
     if (!file) {
@@ -243,7 +267,6 @@ if (batchForm) {
         setStatus('Plantilla validada. Revisa la información y autoriza el envío.', 'success');
         totp.disabled = false;
         submit.disabled = false;
-        totp.focus();
       } else if (!result.sufficientBalance) {
         setStatus('El saldo disponible no cubre el total de la plantilla. Revisa también las filas marcadas.', 'error');
       } else if (!result.valid) {
@@ -265,7 +288,7 @@ if (batchForm) {
     fileInput.disabled = true;
     totp.disabled = true;
     submit.disabled = true;
-    setStatus('Registrando los retiros de la plantilla…', 'loading');
+    setOperationStatus(submitStatus, 'Registrando los retiros de la plantilla…', 'loading');
     try {
       const response = await fetch(batchForm.action, {
         method: 'POST',
@@ -278,7 +301,9 @@ if (batchForm) {
       }
       window.location.assign(result.redirect);
     } catch (error) {
-      setStatus(error instanceof SyntaxError ? 'No se pudo confirmar la respuesta. Puedes reintentar con la misma plantilla.' : error.message, 'error');
+      setOperationStatus(submitStatus, error instanceof SyntaxError
+        ? 'No se pudo confirmar la respuesta. Puedes reintentar con la misma plantilla.'
+        : error.message || 'No se pudo registrar la plantilla.', 'error');
       submitting = false;
       fileInput.disabled = false;
       submit.disabled = false;

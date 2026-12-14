@@ -24,4 +24,21 @@ if (preg_match('/<input(?=[^>]*name="concept")(?![^>]*\srequired(?:\s|>|=))[^>]*
     throw new RuntimeException('El concepto del retiro continúa siendo obligatorio en el navegador.');
 }
 
-echo "Presentación correcta: fechas en español y concepto SPEI opcional.\n";
+$withdrawal = [
+    'folio' => 'PRUEBA-STP', 'fecha_creacion' => '2026-11-19', 'nombre' => 'Beneficiario de prueba',
+    'banco' => 'Banco de prueba', 'clabe' => '012345678901234567', 'tarjeta' => '',
+    'concepto' => 'Deposito', 'estado' => 'LQ', 'causa_devolucion' => '', 'cep' => '', 'pdf_url' => '#',
+];
+foreach (['partials-withdrawals', 'receipts'] as $template) {
+    ob_start();
+    View::render($template, ['withdrawals' => [
+        ['monto' => '0.40'] + $withdrawal,
+        ['monto' => '-0.40'] + $withdrawal,
+    ]], false);
+    $html = (string) ob_get_clean();
+    if (substr_count($html, '<td class="number">$0.40</td>') !== 2) {
+        throw new RuntimeException("El monto STP debe mostrarse sin signo ni color en {$template}.");
+    }
+}
+
+echo "Presentación correcta: fechas en español, concepto SPEI opcional y montos STP neutros.\n";

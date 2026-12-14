@@ -44,6 +44,10 @@ namespace {
     if (!$exact['valid'] || $exact['total'] !== 0.30 || $exact['rows'][0]['bank'] === $exact['rows'][1]['bank']) {
         throw new RuntimeException('La plantilla con saldo exacto o bancos distintos no se validó.');
     }
+    if (BatchTemplateService::publicRow(['account' => '012345678901234567'] + $exact['rows'][0])['account'] !== '012345678901234567'
+        || BatchTemplateService::publicRow(['account' => '4111111111111111'] + $exact['rows'][1])['account'] !== '4111111111111111') {
+        throw new RuntimeException('La vista previa omitió dígitos de la cuenta o tarjeta.');
+    }
     $short = $service->parseFile('fixture.xls', 0.29);
     if ($short['valid'] || $short['sufficient_balance']) {
         throw new RuntimeException('La plantilla fue aceptada con un centavo menos del saldo requerido.');

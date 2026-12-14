@@ -144,6 +144,48 @@ code { font-family: "Cascadia Mono", Consolas, monospace; font-size: .88em; font
 label { display: grid; gap: 7px; color: var(--text-secondary); font-size: 12.5px; font-weight: 700; }
 .optional { color: var(--text-muted); font-size: 11px; font-weight: 500; }
 .field-status { min-height: 17px; color: var(--text-muted); font-size: 11px; font-weight: 600; }
+.operation-feedback { --shield-size: 36px; display: flex; align-items: center; gap: 12px; min-width: 0; }
+.operation-feedback[data-state="loading"] { color: var(--ink); }
+.operation-shield { display: none; }
+.operation-feedback[data-state="loading"] .operation-shield {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 var(--shield-size);
+  height: var(--shield-size);
+  border-radius: 50%;
+  background: var(--graphite);
+}
+.operation-shield img { width: 50%; height: auto; }
+.operation-shield::after {
+  position: absolute;
+  inset: -2px;
+  border: 2px solid var(--border);
+  border-top-color: var(--orange);
+  border-right-color: var(--orange);
+  border-radius: inherit;
+  content: "";
+  animation: operation-orbit .9s linear infinite;
+}
+@keyframes operation-orbit { to { transform: rotate(1turn); } }
+.field-status.operation-feedback { --shield-size: 24px; }
+.withdraw-actions .wide { width: 100%; }
+.operation-submit-status { grid-column: 1 / -1; font-size: 14px; font-weight: 650; }
+.operation-submit-status:not([data-state="loading"]):not([data-state="error"]) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.operation-submit-status[data-state="loading"],
+.operation-submit-status[data-state="error"] {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface-warm);
+}
+.withdraw-actions .operation-submit-status[data-state="loading"] { margin-bottom: 12px; }
+.operation-submit-status[data-state="error"] { color: #9e2630; background: var(--danger-bg); }
 input, select, textarea { width: 100%; min-height: 44px; padding: 10px 13px; color: var(--ink); background: #fff; border: 1px solid var(--control-border); border-radius: 11px; transition: border-color 160ms ease, box-shadow 160ms ease; }
 textarea { min-height: 88px; resize: vertical; }
 input::placeholder, textarea::placeholder { color: #9b9298; }
@@ -187,12 +229,14 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .batch-summary span, .batch-summary strong { display: block; }
 .batch-summary span { color: var(--text-muted); font-size: 11px; font-weight: 700; }
 .batch-summary strong { margin-top: 3px; font-size: 20px; font-variant-numeric: tabular-nums; letter-spacing: -.025em; }
-.batch-table-wrap { max-height: 440px; border: 1px solid var(--border); border-radius: 14px; }
+.batch-table-wrap { min-width: 0; max-height: 440px; border: 1px solid var(--border); border-radius: 14px; }
+.batch-account-number { white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 650; }
 .batch-table-wrap thead { position: sticky; z-index: 1; top: 0; }
 .batch-table-wrap .invalid-row { background: #fff8f8; }
 .batch-table-wrap .badge { max-width: 280px; white-space: normal; }
 .account-mask { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .batch-authorize { display: grid; grid-template-columns: minmax(180px, 260px) auto; align-items: end; justify-content: end; gap: 12px; padding-top: 2px; }
+.batch-authorize .operation-submit-status { grid-row: 2; }
 
 /* Contactos y contenido auxiliar */
 .contact-list { display: grid; }
@@ -294,6 +338,7 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   .batch-summary article { border-right: 0; border-bottom: 1px solid var(--border); }
   .batch-summary article:last-child { border-bottom: 0; }
   .batch-authorize { grid-template-columns: 1fr; justify-content: stretch; }
+  .batch-authorize .operation-submit-status { grid-row: auto; }
 }
 
 /* Experiencia móvil tipo aplicación. Todas las reglas quedan aisladas para
@@ -449,4 +494,5 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+  .operation-shield::after { animation: none !important; }
 }

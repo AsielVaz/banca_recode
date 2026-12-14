@@ -141,11 +141,10 @@ final class BatchTemplateService
     /** @return array<string,mixed> */
     public static function publicRow(array $row): array
     {
-        $account = (string) $row['account'];
         return [
             'row' => $row['row'],
             'name' => $row['name'],
-            'account' => '•••• ' . substr($account, -4),
+            'account' => (string) $row['account'],
             'amount' => $row['amount'],
             'phone' => $row['phone'],
             'bank' => $row['bank_name'],

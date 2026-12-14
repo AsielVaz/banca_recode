@@ -25,7 +25,10 @@ use Banca\Core\Http;
             <input id="batch-file" type="file" name="file" accept=".xls,application/vnd.ms-excel" required>
         </label>
 
-        <div class="batch-status" data-batch-status aria-live="polite">Selecciona el archivo para cargar su información.</div>
+        <div class="batch-status operation-feedback" data-batch-status role="status">
+            <span class="operation-shield" aria-hidden="true"><img src="assets/banca14-logo.png" width="18" height="21" alt=""></span>
+            <span data-status-text>Selecciona el archivo para cargar su información.</span>
+        </div>
 
         <div class="batch-preview" data-batch-preview hidden>
             <div class="batch-summary" aria-label="Resumen de la plantilla">
@@ -35,7 +38,7 @@ use Banca\Core\Http;
                 <article><span>Retiros cargados</span><strong data-summary-count>0</strong></article>
             </div>
 
-            <div class="table-wrap batch-table-wrap">
+            <div class="table-wrap batch-table-wrap" tabindex="0" role="region" aria-label="Detalle de los retiros por plantilla">
                 <table>
                     <thead><tr><th>#</th><th>Beneficiario</th><th>Tarjeta / CLABE</th><th>Banco</th><th>Teléfono</th><th class="number">Monto</th><th>Validación</th></tr></thead>
                     <tbody data-batch-rows></tbody>
@@ -44,6 +47,9 @@ use Banca\Core\Http;
         </div>
 
         <div class="batch-authorize">
+            <div class="operation-feedback operation-submit-status" data-batch-submit-status role="status">
+                <span class="operation-shield" aria-hidden="true"><img src="assets/banca14-logo.png" width="18" height="21" alt=""></span><span data-status-text></span>
+            </div>
             <label>Código 2FA
                 <input name="totp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required disabled data-batch-totp>
             </label>
