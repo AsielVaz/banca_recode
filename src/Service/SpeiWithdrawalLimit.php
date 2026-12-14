@@ -14,6 +14,11 @@ final class SpeiWithdrawalLimit
     private const MAX_OPERATION_CENTS = 5_000_000;
     private const MAX_DAILY_CENTS = 8_000_000;
 
+    public static function maximumInputCents(float $balance): int
+    {
+        return (int) round(max(0.0, min($balance, self::MAX_OPERATION_CENTS / 100)) * 100);
+    }
+
     public static function amount(mixed $value): float
     {
         $amount = Validation::money($value);

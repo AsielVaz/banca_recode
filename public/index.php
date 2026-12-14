@@ -255,6 +255,7 @@ if ($route === '/transfer' && $method === 'POST') {
 if ($route === '/withdraw' && $method === 'GET') {
     View::render('withdraw', [
         'title' => 'Nuevo retiro SPEI', 'balance' => $balance, 'contacts' => $repository->contacts(Auth::id()),
+        'maximumAmountCents' => SpeiWithdrawalLimit::maximumInputCents($balance),
         'speiMode' => Env::get('SPEI_MODE', 'disabled'),
         'operationToken' => OperationToken::issue('withdraw'),
     ]);

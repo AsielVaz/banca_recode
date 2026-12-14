@@ -31,6 +31,11 @@ $rejects = static function (callable $call, string $expected): void {
 };
 
 $rejects(static fn () => SpeiWithdrawalLimit::amount('50,000.01'), '$50,000.00');
+if (SpeiWithdrawalLimit::maximumInputCents(60000.00) !== 5000000
+    || SpeiWithdrawalLimit::maximumInputCents(12345.67) !== 1234567
+    || SpeiWithdrawalLimit::maximumInputCents(-0.01) !== 0) {
+    throw new RuntimeException('El máximo del formulario no corresponde al menor valor entre el saldo y el tope SPEI.');
+}
 $reserve(1, '10HUM0123456789ABCDE', 50_000.00);
 $reserve(1, '10HUM0123456789ABCDE', 50_000.00);
 $rejects(static fn () => $reserve(2, '10HUM0123456789ABCDF', 30_000.01), '$80,000.00');

@@ -11,8 +11,7 @@ const normalizeMoney = (value) => {
   return `${cleaned.slice(0, dot)}.${cleaned.slice(dot + 1).replace(/\./g, '').slice(0, 2)}`;
 };
 
-const formatMoney = (value) => {
-  const normalized = normalizeMoney(value);
+const formatMoney = (normalized) => {
   if (normalized === '') return '';
   const hasDot = normalized.includes('.');
   const [rawInteger, decimals = ''] = normalized.split('.');
@@ -21,16 +20,29 @@ const formatMoney = (value) => {
   return hasDot ? `${grouped}.${decimals}` : grouped;
 };
 
+const limitMoney = (normalized, maximumCents) => {
+  const [integer, decimals = ''] = normalized.split('.');
+  const cents = Number(integer) * 100 + Number(decimals.padEnd(2, '0'));
+  return cents > maximumCents ? (maximumCents / 100).toFixed(2) : normalized;
+};
+
 document.querySelectorAll('[data-money-input]').forEach((input) => {
+  const maximumCents = Number(input.dataset.moneyMaxCents ?? Infinity);
+  const status = input.closest('label')?.querySelector('[data-money-limit-status]');
   input.addEventListener('input', () => {
-    input.value = formatMoney(input.value);
+    const normalized = normalizeMoney(input.value);
+    const limited = limitMoney(normalized, maximumCents);
+    input.value = formatMoney(limited);
+    if (status) {
+      status.textContent = limited !== normalized ? 'Monto ajustado al máximo disponible.' : '';
+    }
     input.setSelectionRange(input.value.length, input.value.length);
   });
   input.addEventListener('blur', () => {
-    input.value = formatMoney(input.value);
+    input.value = formatMoney(limitMoney(normalizeMoney(input.value), maximumCents));
   });
   input.form?.addEventListener('submit', () => {
-    input.value = normalizeMoney(input.value);
+    input.value = limitMoney(normalizeMoney(input.value), maximumCents);
   }, {capture: true});
 });
 
