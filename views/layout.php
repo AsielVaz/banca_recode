@@ -44,13 +44,13 @@ $navItem = static function (string $route, string $label, string $iconName) use 
 <body class="app-body">
 <a class="skip-link" href="#main-content">Saltar al contenido</a>
 <header class="mobile-topbar">
-    <a href="<?= Http::url('/') ?>" aria-label="Banca 14, inicio"><img src="assets/banca14-logo.png" alt="Banca 14"></a>
+    <a class="brand-lockup" href="<?= Http::url('/') ?>" aria-label="Banca 14, inicio"><img src="assets/banca14-logo.png" alt=""><span class="brand-name">Banca <b>14</b></span></a>
     <button class="menu-toggle" type="button" aria-label="Abrir navegación" aria-controls="sidebar" aria-expanded="false"><?= $icon('menu') ?></button>
 </header>
 <aside class="sidebar" id="sidebar">
     <div class="sidebar-glow" aria-hidden="true"></div>
     <div class="sidebar-head">
-        <a class="sidebar-logo" href="<?= Http::url('/') ?>"><img src="assets/banca14-logo.png" alt="Banca 14"></a>
+        <a class="brand-lockup sidebar-logo" href="<?= Http::url('/') ?>" aria-label="Banca 14, inicio"><img src="assets/banca14-logo.png" alt=""><span class="brand-name">Banca <b>14</b></span></a>
         <button class="menu-close" type="button" aria-label="Cerrar navegación"><?= $icon('close') ?></button>
     </div>
     <nav class="side-nav" aria-label="Navegación principal">
