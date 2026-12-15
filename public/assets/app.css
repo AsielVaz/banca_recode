@@ -360,7 +360,7 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   .workspace { margin-left: 0; }
   .shell { --shell-gutter: 20px; padding: 28px var(--shell-gutter) 36px; }
   .page-heading { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
-  .balance { min-width: 0; margin-inline: calc(-1 * var(--shell-gutter)); padding-inline: var(--shell-gutter); text-align: left; }
+  .balance { min-width: 0; padding-inline: var(--shell-gutter); text-align: left; }
   .batch-intro { align-items: flex-start; flex-direction: column; }
   .batch-summary { grid-template-columns: 1fr 1fr; }
   .batch-summary article:nth-child(2) { border-right: 0; }
