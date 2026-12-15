@@ -32,7 +32,7 @@ final class View
         return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
-    public static function date(mixed $value): string
+    public static function date(mixed $value, bool $withTime = false): string
     {
         $raw = trim(is_string($value) ? $value : '');
         if ($raw === '' || str_starts_with($raw, '0000-00-00')) {
@@ -55,13 +55,17 @@ final class View
             9 => 'Septiembre', 10 => 'Octubre', 11 => 'Noviembre', 12 => 'Diciembre',
         ];
 
-        return sprintf(
+        $label = sprintf(
             '%s %d de %s del %d',
             $weekdays[(int) $date->format('N')],
             (int) $date->format('j'),
             $months[(int) $date->format('n')],
             (int) $date->format('Y'),
         );
+
+        return $withTime && preg_match('/[ T]\d{2}:\d{2}/', $raw) === 1
+            ? $label . ' · ' . $date->format('H:i:s')
+            : $label;
     }
 }
 
