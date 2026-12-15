@@ -3,7 +3,12 @@ declare(strict_types=1);
 
 namespace Banca\Service;
 
+use chillerlan\QRCode\Common\EccLevel;
+use chillerlan\QRCode\Common\Version;
+use chillerlan\QRCode\Data\QRCodeDataException;
+use chillerlan\QRCode\Data\QRMatrix;
 use chillerlan\QRCode\QRCode;
+use chillerlan\QRCode\QROptions;
 use FPDF;
 
 final class WithdrawalReceiptPdf
@@ -112,22 +117,68 @@ final class WithdrawalReceiptPdf
         if ($url === null) {
             $this->cell($pdf, 15, 9.3, 5, 0.4, 'Banxico pendiente', 9, self::GRAY, 'C');
         } else {
-            $matrix = (new QRCode())->addByteSegment($url)->getQRMatrix();
+            [$matrix, $logoModules] = $this->verificationMatrix($url);
             $size = $matrix->size();
             $module = 5 / $size;
             $pdf->SetFillColor(0);
             for ($row = 0; $row < $size; $row++) {
-                for ($column = 0; $column < $size; $column++) {
-                    if ($matrix->check($column, $row)) {
-                        $pdf->Rect(15 + $column * $module, 7 + $row * $module, $module, $module, 'F');
+                $start = null;
+                for ($column = 0; $column <= $size; $column++) {
+                    if ($column < $size && $matrix->check($column, $row)) {
+                        $start ??= $column;
+                    } elseif ($start !== null) {
+                        // Evita líneas claras entre módulos por el redondeo de coordenadas de FPDF.
+                        $pdf->Rect(15 + $start * $module, 7 + $row * $module, ($column - $start) * $module, $module + 0.001, 'F');
+                        $start = null;
                     }
                 }
+            }
+            if ($logoModules > 0) {
+                $logoSize = ($logoModules - 2) * $module;
+                $inset = (5 - $logoSize) / 2;
+                $pdf->Image(dirname(__DIR__, 2) . '/public/assets/banca14-logo-qr.png', 15 + $inset, 7 + $inset, $logoSize, $logoSize, 'PNG');
             }
         }
 
         $this->rectangle($pdf, 15, 12.2, 5, 1.2, self::DARK);
         $this->cell($pdf, 15, 12.4, 5, 0.3, 'ID DE TRANSACCION', 8, self::ORANGE, 'C');
         $this->cell($pdf, 15, 12.8, 5, 0.4, $stpId, 11, self::WHITE, 'C', 'Courier', fit: true);
+    }
+
+    /** @return array{QRMatrix, int} */
+    private function verificationMatrix(string $url): array
+    {
+        // En una caja de 5 cm, reserva el escudo para matrices con módulos de tamaño suficiente.
+        $maxBrandedVersion = 20;
+        $options = new QROptions(['eccLevel' => EccLevel::H, 'versionMin' => 4, 'versionMax' => $maxBrandedVersion]);
+        try {
+            $matrix = (new QRCode($options))->addByteSegment($url)->getQRMatrix();
+        } catch (QRCodeDataException) {
+            // Conserva el enlace completo si excede la capacidad de un QR con corrección H.
+            return [(new QRCode())->addByteSegment($url)->getQRMatrix(), 0];
+        }
+
+        $minimum = $matrix->getVersion()->getVersionNumber();
+        for ($number = $minimum; $number <= $maxBrandedVersion; $number++) {
+            $version = new Version($number);
+            $dimension = $version->getDimension();
+            $center = intdiv($dimension, 2);
+            $halfLogo = (int) floor($dimension * 0.085);
+            foreach ($version->getAlignmentPattern() as $position) {
+                // El patrón de alineación ocupa cinco módulos y debe quedar intacto.
+                if (abs($position - $center) <= $halfLogo + 2) {
+                    continue 2;
+                }
+            }
+            if ($number !== $minimum) {
+                $options->version = $number;
+                $matrix = (new QRCode($options))->addByteSegment($url)->getQRMatrix();
+            }
+            $logoModules = 2 * $halfLogo + 1;
+            return [$matrix->setLogoSpace($logoModules), $logoModules];
+        }
+
+        return [(new QRCode())->addByteSegment($url)->getQRMatrix(), 0];
     }
 
     private function footer(FPDF $pdf, string $date, string $time): void
