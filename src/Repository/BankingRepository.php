@@ -189,6 +189,20 @@ final class BankingRepository
         return $statement->fetchAll();
     }
 
+    /** @return array<string, mixed>|false */
+    public function withdrawalReceipt(int $clientId, int $withdrawalId): array|false
+    {
+        $statement = $this->pdo->prepare("SELECT p.nombre, p.tarjeta, p.clabe, p.institucion,
+            p.monto, p.fecha_creacion, p.folio, p.id_stp, p.cep, p.concepto,
+            (SELECT b.nombre_corto FROM stp_cat_bancos b
+                WHERE p.institucion REGEXP '^[0-9]+$' AND b.cve_id LIKE CONCAT('%', p.institucion)
+                ORDER BY (b.cve_id = p.institucion) DESC, b.cve_id, b.nombre_corto
+                LIMIT 1) AS banco
+            FROM pre_ejecuta_plantilla p WHERE p.id = :id AND p.cliente = :client LIMIT 1");
+        $statement->execute(['id' => $withdrawalId, 'client' => $clientId]);
+        return $statement->fetch();
+    }
+
     /** @return list<array<string, mixed>> */
     public function contacts(int $userId): array
     {

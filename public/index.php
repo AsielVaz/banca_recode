@@ -17,6 +17,7 @@ use Banca\Service\SpeiWithdrawalLimit;
 use Banca\Service\BatchTemplateService;
 use Banca\Service\OperationToken;
 use Banca\Service\LegacyCepPdf;
+use Banca\Service\WithdrawalReceiptPdf;
 use Banca\Service\StpStatementExport;
 use Banca\Service\TotpEnrollment;
 use Banca\Service\TransferService;
@@ -200,6 +201,27 @@ if ($route === '/movements/statement' && $method === 'GET') {
     exit;
 }
 
+if ($route === '/receipts/pdf' && $method === 'GET') {
+    $value = $_GET['id'] ?? null;
+    $id = is_string($value) && ctype_digit($value)
+        ? filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])
+        : false;
+    $receipt = $id === false ? false : $repository->withdrawalReceipt(Auth::clientId(), $id);
+    if ($receipt === false) {
+        http_response_code(404);
+        header('Content-Type: text/plain; charset=utf-8');
+        echo 'Comprobante no encontrado.';
+        exit;
+    }
+
+    session_write_close();
+    $pdf = (new WithdrawalReceiptPdf())->build($receipt);
+    header('Content-Type: application/pdf');
+    header("Content-Disposition: inline; filename=\"comprobante-{$id}.pdf\"");
+    echo $pdf;
+    exit;
+}
+
 $user = Auth::user();
 $balance = $repository->balance(Auth::clientId());
 
@@ -220,9 +242,8 @@ if ($route === '/movements' && $method === 'GET') {
 }
 
 if ($route === '/receipts' && $method === 'GET') {
-    $pdf = new LegacyCepPdf();
-    $withdrawals = array_map(static function (array $withdrawal) use ($pdf): array {
-        $withdrawal['pdf_url'] = $pdf->url((int) $withdrawal['id']);
+    $withdrawals = array_map(static function (array $withdrawal): array {
+        $withdrawal['pdf_url'] = Http::url('/receipts/pdf') . '&id=' . (int) $withdrawal['id'];
         $withdrawal['cep'] = LegacyCepPdf::verifiedReceiptUrl($withdrawal['cep']);
         return $withdrawal;
     }, $repository->withdrawals(Auth::clientId(), 300));
