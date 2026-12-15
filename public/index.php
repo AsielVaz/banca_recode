@@ -386,6 +386,11 @@ if ($route === '/batch/preview' && $method === 'POST') {
 if ($route === '/batch' && $method === 'POST') {
     try {
         Csrf::verify();
+        $alternateEmail = $_POST['email_alterno'] ?? '';
+        if (!is_string($alternateEmail)) {
+            throw new InvalidArgumentException('El correo alterno no tiene un formato válido.');
+        }
+        $alternateEmail = Validation::email(Validation::text($alternateEmail, 'Correo alterno', 200, false));
         $operation = $_POST['operation'] ?? '';
         $parsed = (new BatchTemplateService(new BankResolver($repository)))->parseUpload(
             $_FILES['file'] ?? [],
@@ -398,6 +403,7 @@ if ($route === '/batch' && $method === 'POST') {
         $fingerprint = BatchTemplateService::fingerprint($parsed['rows']);
         $rows = [];
         foreach ($parsed['rows'] as $index => $row) {
+            $row['email'] = $alternateEmail;
             $rows[] = $row + ['reference' => OperationToken::reference('batch', $operation, $index + 1, $fingerprint)];
         }
         $totp = Validation::text($_POST['totp'] ?? '', 'Código 2FA', 6);

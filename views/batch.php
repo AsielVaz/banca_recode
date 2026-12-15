@@ -47,13 +47,17 @@ use Banca\Core\Http;
         </div>
 
         <div class="batch-authorize">
-            <div class="operation-feedback operation-submit-status" data-batch-submit-status role="status">
-                <span class="operation-shield" aria-hidden="true"><img src="assets/banca14-logo.png" width="18" height="21" alt=""></span><span data-status-text></span>
-            </div>
+            <label class="batch-alternate-email">Correo alterno de envío (opcional)
+                <input type="email" name="email_alterno" maxlength="200" autocomplete="email" aria-describedby="batch-alternate-email-hint" disabled>
+                <small id="batch-alternate-email-hint">Se aplica a todos los retiros de la plantilla.</small>
+            </label>
             <label>Código 2FA
                 <input name="totp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required disabled data-batch-totp>
             </label>
             <button class="primary" type="submit" disabled data-batch-submit>Procesar retiros</button>
+            <div class="operation-feedback operation-submit-status" data-batch-submit-status role="status">
+                <span class="operation-shield" aria-hidden="true"><img src="assets/banca14-logo.png" width="18" height="21" alt=""></span><span data-status-text></span>
+            </div>
         </div>
     </form>
 </section>

@@ -197,6 +197,7 @@ if (batchForm) {
   const submit = batchForm.querySelector('[data-batch-submit]');
   const submitStatus = batchForm.querySelector('[data-batch-submit-status]');
   const operation = batchForm.elements.operation;
+  const alternateEmail = batchForm.elements.email_alterno;
   let previewRequest;
   let submitting = false;
 
@@ -210,6 +211,7 @@ if (batchForm) {
   };
   const resetAuthorization = () => {
     operation.value = '';
+    alternateEmail.disabled = true;
     totp.disabled = true;
     totp.value = '';
     submit.disabled = true;
@@ -275,6 +277,7 @@ if (batchForm) {
       if (result.valid && result.operation) {
         operation.value = result.operation;
         setStatus('Plantilla validada. Revisa la información y autoriza el envío.', 'success');
+        alternateEmail.disabled = false;
         totp.disabled = false;
         submit.disabled = false;
       } else if (!result.sufficientBalance) {
@@ -296,6 +299,7 @@ if (batchForm) {
     submitting = true;
     const payload = new FormData(batchForm);
     fileInput.disabled = true;
+    alternateEmail.disabled = true;
     totp.disabled = true;
     submit.disabled = true;
     setOperationStatus(submitStatus, 'Registrando los retiros de la plantilla…', 'loading');
@@ -316,6 +320,7 @@ if (batchForm) {
         : error.message || 'No se pudo registrar la plantilla.', 'error');
       submitting = false;
       fileInput.disabled = false;
+      alternateEmail.disabled = false;
       submit.disabled = false;
       totp.disabled = false;
       totp.value = '';

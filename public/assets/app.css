@@ -274,7 +274,8 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .batch-table-wrap .badge { max-width: 280px; white-space: normal; }
 .account-mask { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .batch-authorize { display: grid; grid-template-columns: minmax(180px, 260px) auto; align-items: end; justify-content: end; gap: 12px; padding-top: 2px; }
-.batch-authorize .operation-submit-status { grid-row: 2; }
+.batch-alternate-email { grid-column: 1 / -1; }
+.batch-alternate-email small { color: var(--text-muted); font-weight: 400; }
 
 /* Contactos y contenido auxiliar */
 .contact-list { display: grid; }
@@ -388,7 +389,6 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   .batch-summary article { border-right: 0; border-bottom: 1px solid var(--border); }
   .batch-summary article:last-child { border-bottom: 0; }
   .batch-authorize { grid-template-columns: 1fr; justify-content: stretch; }
-  .batch-authorize .operation-submit-status { grid-row: auto; }
 }
 
 /* Experiencia móvil tipo aplicación. Todas las reglas quedan aisladas para
