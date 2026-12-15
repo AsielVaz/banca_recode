@@ -287,9 +287,11 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .danger { color: var(--danger); }
 .instructions { margin: 24px 0; padding-left: 22px; color: var(--text-secondary); }
 .instructions li { margin: 8px 0; padding-left: 5px; }
-.receipt-actions { display: flex; align-items: center; gap: 7px; }
-.receipt-actions .button { min-height: 36px; padding: 7px 10px; font-size: 12px; white-space: nowrap; }
-.receipt-pending { color: var(--text-muted); font-size: 12px; white-space: nowrap; }
+.receipt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.receipt-actions .button { min-height: 36px; padding: 6px 10px; font-size: 12px; text-align: center; }
+.receipt-actions .receipt-pdf { color: #8c3400; background: var(--orange-soft); border-color: #ebc4a7; }
+.receipt-actions .receipt-pdf:hover { background: #ffe5d0; border-color: #d8996f; }
+.receipt-pending { color: var(--text-muted); font-size: 12px; }
 
 /* Autenticación */
 .login-page { display: grid; min-height: 100vh; overflow-x: hidden; background: #080808; }
@@ -518,9 +520,6 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   .passkey-card { grid-template-columns: 42px minmax(0,1fr); }
   .passkey-actions { grid-column: 1 / -1; flex-direction: column; }
   .passkey-actions .secondary { width: 100%; }
-  .receipt-actions { align-items: stretch; flex-direction: column; }
-  .receipt-actions .button { width: 100%; }
-
   body.app-body:not(.app-ready) .shell > * { opacity: 0; transform: translateY(10px) scale(.995); }
   body.app-body.app-ready .shell > * { animation: mobile-screen-in 430ms cubic-bezier(.22,1,.36,1) both; }
   .login-card { animation: mobile-screen-in 430ms cubic-bezier(.22,1,.36,1) both; }
@@ -531,6 +530,80 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 @keyframes mobile-screen-in {
   from { opacity: 0; transform: translateY(10px) scale(.995); }
   to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Comprobantes SPEI */
+.receipts-panel { padding: 0; }
+.receipts-panel .panel-head { margin: 0; padding: 18px 22px; }
+.receipts-panel .panel-head h2 { font-size: 20px; }
+.receipts-panel .panel-head p { font-size: 13px; }
+.receipts-table { table-layout: fixed; }
+.receipts-table th { white-space: normal; letter-spacing: .025em; }
+.receipts-table th, .receipts-table td { padding-inline: 12px; }
+.receipts-table tr > :first-child { width: 20%; padding-inline-start: 22px; }
+.receipts-table tr > :nth-child(2) { width: 20%; }
+.receipts-table tr > :nth-child(3) { width: 12%; }
+.receipts-table tr > :nth-child(4) { width: 13%; }
+.receipts-table tr > :last-child { width: 23%; padding-inline-end: 22px; }
+.receipts-table td[colspan] { width: auto; }
+.receipts-table td { overflow-wrap: anywhere; }
+.receipts-table .number { font-weight: 700; white-space: normal; }
+.receipts-table code { font-weight: 650; }
+.receipts-table .badge { max-width: 100%; white-space: normal; }
+.receipt-status-settled { color: #176334; background: #e6f4e9; }
+.receipt-status-returned { color: #9b2434; background: #fff0f1; }
+.receipt-status-neutral { color: #8c4117; background: var(--orange-soft); }
+.receipt-state .negative { color: #9b2434; }
+
+@media screen and (min-width: 1366px) {
+  .receipts-table .receipt-actions { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .receipts-table .receipt-pending { text-align: center; }
+}
+
+@media screen and (max-width: 1100px) {
+  .receipts-panel .table-wrap { overflow: visible; padding: 12px; background: var(--surface-warm); }
+  .receipts-panel .receipts-table, .receipts-panel .receipts-table tbody { display: block; }
+  .receipts-panel .receipts-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .receipts-panel .receipts-table tbody { display: grid; gap: 10px; }
+  .receipts-panel .receipts-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+    grid-template-areas:
+      "reference amount"
+      "beneficiary beneficiary"
+      "concept state"
+      "documents documents";
+    gap: 8px 14px;
+    padding: 13px 14px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+  }
+  .receipts-panel .table-wrap .receipts-table tbody td {
+    display: block;
+    grid-area: auto;
+    width: auto;
+    max-width: none;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+  .receipts-panel .table-wrap .receipts-table td::before { content: none; }
+  .receipts-panel .table-wrap .receipts-table .receipt-reference { grid-area: reference; }
+  .receipts-panel .table-wrap .receipts-table .receipt-beneficiary { grid-area: beneficiary; }
+  .receipts-panel .table-wrap .receipts-table .receipt-concept { grid-area: concept; color: var(--text-secondary); font-size: 13px; }
+  .receipts-panel .table-wrap .receipts-table .receipt-concept::before { display: inline; content: "Concepto: "; color: var(--text-muted); font-size: inherit; font-weight: 600; letter-spacing: normal; text-transform: none; }
+  .receipts-panel .table-wrap .receipts-table .receipt-state { grid-area: state; max-width: 15ch; text-align: right; justify-self: end; }
+  .receipts-panel .table-wrap .receipts-table .number { grid-area: amount; text-align: right; }
+  .receipts-panel .table-wrap .receipts-table .receipt-documents { grid-area: documents; padding-block-start: 8px; border-top: 1px solid var(--border); }
+  .receipts-panel .table-wrap .receipts-table .empty { grid-column: 1 / -1; grid-row: 1; padding: 14px 4px; }
+  .receipts-panel .receipt-actions > * { flex: 1 1 105px; text-align: center; }
+  .receipts-panel .receipt-actions .button { min-height: 40px; }
+}
+
+@media screen and (min-width: 700px) and (max-width: 1100px) {
+  .receipts-panel .receipts-table tbody { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .receipts-panel .receipt-empty-row { grid-column: 1 / -1; }
 }
 
 @media print {
