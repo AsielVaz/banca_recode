@@ -1,6 +1,7 @@
 <?php
 use Banca\Core\Csrf;
 use Banca\Core\Http;
+use Banca\Service\BatchTemplateService;
 ?>
 <?php if ($speiMode !== 'local_queue'): ?>
 <div class="alert warning">Puedes validar la plantilla. Para autorizar sus retiros se requiere la cola SPEI local.</div>
@@ -21,7 +22,7 @@ use Banca\Core\Http;
         <input type="hidden" name="operation" value="">
         <label class="file-drop" for="batch-file">
             <span class="file-drop-title">Seleccionar plantilla.xls</span>
-            <span class="file-drop-copy" data-file-label>Archivo XLS original · máximo 50 retiros</span>
+            <span class="file-drop-copy" data-file-label>Archivo XLS original · máximo <?= BatchTemplateService::MAX_ROWS ?> retiros</span>
             <input id="batch-file" type="file" name="file" accept=".xls,application/vnd.ms-excel" required>
         </label>
 

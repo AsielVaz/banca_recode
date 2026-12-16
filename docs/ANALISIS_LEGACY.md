@@ -80,7 +80,7 @@ El flujo original decide entre varias bancas de salida usando `configuracion.ban
 | GoogleAuthenticator copiado | `TotpService` pequeño, auditable y sin dependencia de PHP 5. |
 | Traspaso remoto con cookie | `TransferService` local y transaccional. |
 | Ramas SPEI duplicadas | `SpeiGateway` configurable: disabled, local_queue o api. |
-| XLS heredado | Plantilla XLS original leída con una librería compatible con PHP 8.5, vista previa automática y máximo 50 filas. |
+| XLS heredado | Plantilla XLS original leída con una librería compatible con PHP 8.5, vista previa automática y máximo 100 retiros. |
 | Plantillas PHP repetidas | Layout y parciales compartidos. |
 | Endpoints por acción | Front controller con rutas, métodos y CSRF. |
 

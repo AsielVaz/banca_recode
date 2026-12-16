@@ -83,5 +83,26 @@ namespace {
         throw new RuntimeException('La vista previa aceptó dos filas que exceden el límite de un destino.');
     }
 
-    echo "Plantilla correcta: saldo exacto en centavos y total completo con bancos inválidos.\n";
+    $validRow = ['Prueba de límite', $first[1], '0.10', ''];
+    SimpleXLS::$rows = [$header, ...array_fill(0, 100, $validRow), ['', '', '', '']];
+    $full = $service->parseFile('fixture.xls', 10.00);
+    if (!$full['valid'] || $full['count'] !== 100 || $full['total'] !== 10.00) {
+        throw new RuntimeException('Una plantilla de 100 retiros con una fila vacía debe aceptarse.');
+    }
+
+    SimpleXLS::$rows[] = $validRow;
+    $rejected = false;
+    try {
+        $service->parseFile('fixture.xls', 10.10);
+    } catch (RuntimeException $exception) {
+        if ($exception->getMessage() !== 'La plantilla no puede exceder 100 retiros.') {
+            throw $exception;
+        }
+        $rejected = true;
+    }
+    if (!$rejected) {
+        throw new RuntimeException('La plantilla aceptó 101 retiros.');
+    }
+
+    echo "Plantilla correcta: límite de 100 retiros, validación de saldo y bancos.\n";
 }

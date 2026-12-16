@@ -190,6 +190,7 @@ const batchForm = document.querySelector('[data-batch-form]');
 if (batchForm) {
   const fileInput = batchForm.querySelector('input[type="file"]');
   const fileLabel = batchForm.querySelector('[data-file-label]');
+  const defaultFileLabel = fileLabel.textContent;
   const status = batchForm.querySelector('[data-batch-status]');
   const preview = batchForm.querySelector('[data-batch-preview]');
   const rowsBody = batchForm.querySelector('[data-batch-rows]');
@@ -247,7 +248,7 @@ if (batchForm) {
     resetAuthorization();
     const file = fileInput.files?.[0];
     if (!file) {
-      fileLabel.textContent = 'Archivo XLS original · máximo 50 retiros';
+      fileLabel.textContent = defaultFileLabel;
       setStatus('Selecciona el archivo para cargar su información.');
       return;
     }

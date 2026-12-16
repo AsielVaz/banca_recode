@@ -10,7 +10,7 @@ use Shuchkin\SimpleXLS;
 
 final class BatchTemplateService
 {
-    private const MAX_ROWS = 50;
+    public const MAX_ROWS = 100;
     private const MAX_FILE_SIZE = 2_000_000;
     private const MAX_SCAN_CELLS = 1_000_000;
 
@@ -64,7 +64,7 @@ final class BatchTemplateService
                 continue;
             }
             if (count($rows) >= self::MAX_ROWS) {
-                throw new RuntimeException('La plantilla no puede exceder 50 retiros.');
+                throw new RuntimeException('La plantilla no puede exceder ' . self::MAX_ROWS . ' retiros.');
             }
             $rowNumber = $index + 2;
             $row = [

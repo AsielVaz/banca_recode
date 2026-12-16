@@ -69,7 +69,7 @@ La vista previa comprueba el monto de cada fila y la suma del archivo por destin
 - En retiros, sólo se conserva un concepto compuesto completamente por números (máximo 50 dígitos); cualquier otro valor se registra como `Deposito`.
 - WebAuthn/Passkeys funciona como acceso adicional a contraseña y TOTP. Dev2 y Banca usan el RP ID compartido `sistema14.com` y reutilizan `usuarios_passkeys` sin copiar claves privadas. Cada despliegue valida exclusivamente su propio origen.
 - La administración de Passkeys está disponible en Seguridad: registro, listado, cambio de nombre y eliminación con CSRF, propiedad y autenticación reciente.
-- El retiro por plantilla usa el archivo XLS original, carga automáticamente su vista previa y admite hasta 50 filas. Las tarjetas de 16 dígitos se identifican enviando únicamente su BIN de seis dígitos a `old.sistema14.com`; las CLABE se resuelven con el catálogo local.
+- El retiro por plantilla usa el archivo XLS original, carga automáticamente su vista previa y admite hasta 100 retiros. Las tarjetas de 16 dígitos se identifican enviando únicamente su BIN de seis dígitos a `old.sistema14.com`; las CLABE se resuelven con el catálogo local.
 - Con un proveedor externo, las operaciones confirmadas antes de un fallo no pueden revertirse; el proveedor debe soportar idempotencia y conciliación.
 
 Consulta [docs/ANALISIS_LEGACY.md](docs/ANALISIS_LEGACY.md) para el mapa funcional y las decisiones de migración.
