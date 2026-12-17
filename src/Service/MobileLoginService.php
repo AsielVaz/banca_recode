@@ -152,7 +152,10 @@ final class MobileLoginService
             return $error;
         }
         $error['mensaje'] .= $issued;
-        if ($issued < $today->modify('-10 days')->format('Y-m-d')) {
+        $expirationMonth = $parsedDate->modify('first day of +2 months');
+        $expirationDay = min((int) $parsedDate->format('j'), (int) $expirationMonth->format('t'));
+        $expiration = sprintf('%s-%02d', $expirationMonth->format('Y-m'), $expirationDay);
+        if ($date > $expiration) {
             return $error;
         }
         $account = (new BankingRepository($this->pdo))->activeSessionAccount((int) $userId);

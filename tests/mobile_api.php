@@ -84,6 +84,16 @@ $assert(array_keys($result) === ['estatus', 'metodo', 'mensaje', 'tokenApp'] && 
 $assert($service->renew('token-invalido', $today)['estatus'] === 'Error', 'La renovación aceptó un formato inválido.');
 $assert($service->renew($login['token'], $today)['estatus'] === 'Error', 'La renovación aceptó el token de identidad.');
 $assert($service->renew($result['tokenApp'], $today)['estatus'] === 'exito', 'El token renovado no se registró.');
+$monthEndToken = $codec->encode('1,20,2025-12-31');
+$register = $pdo->prepare('INSERT INTO mobile_token_registry (token_hash, issued_on) VALUES (UNHEX(:hash), :issued)');
+$register->execute([
+    'hash' => hash_hmac('sha256', base64_decode($monthEndToken, true), $secret),
+    'issued' => '2025-12-31',
+]);
+$assert($service->renew($monthEndToken, new DateTimeImmutable('2026-02-28'))['estatus'] === 'exito',
+    'El token debe ser renovable el último día de un mes de vencimiento más corto.');
+$assert($service->renew($monthEndToken, new DateTimeImmutable('2026-03-01'))['estatus'] === 'Error',
+    'El token debe vencer al día siguiente de cumplir dos meses calendario.');
 $pdo->exec('UPDATE usuarios SET cliente=21 WHERE id=1');
 $assert($service->renew($login['tokenApp'], $today)['estatus'] === 'Error', 'La renovación aceptó una cartera reasignada.');
 $pdo->exec('UPDATE usuarios SET cliente=20, `2fa`=NULL WHERE id=1');
