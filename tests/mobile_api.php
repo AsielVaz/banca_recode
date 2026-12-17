@@ -27,6 +27,9 @@ $insert = $pdo->prepare("INSERT INTO usuarios VALUES (:id,'Móvil','De','Prueba'
 $insert->execute(['id' => 1, 'email' => $email, 'password' => password_hash($password, PASSWORD_DEFAULT), 'client' => 20, 'secret' => $secret]);
 $legacyEmail = 'legacy@example.test';
 $insert->execute(['id' => 2, 'email' => $legacyEmail, 'password' => sha1(md5(sha1($legacyEmail . $password))), 'client' => 21, 'secret' => '']);
+$escapedEmail = 'legacy-escaped@example.test';
+$escapedHash = sha1(md5(sha1($escapedEmail . "Prueba\\'Movil14")));
+$insert->execute(['id' => 3, 'email' => $escapedEmail, 'password' => $escapedHash, 'client' => 21, 'secret' => $secret]);
 
 $key = 'PruebaMovil-.$=14';
 $codec = new MobileTokenCodec($key);
@@ -60,6 +63,12 @@ $ciphertext = substr($encoded, 48);
 $assert(hash_equals(substr($encoded, 16, 32), hash_hmac('sha256', $iv . $ciphertext, $oldKey, true))
     && openssl_decrypt($ciphertext, 'aes-256-cbc', $oldKey, OPENSSL_RAW_DATA, $iv) === "1,20,{$date}", 'El sobre no es compatible con el lector anterior.');
 $assert($pdo->query('SELECT apple_token FROM clientes WHERE id=20')->fetchColumn() === 'push-de-prueba', 'No se conservó el registro del token de notificaciones.');
+
+$numericLogin = $service->login($email, $password, (int) $code, null);
+$assert($numericLogin['estatus'] === 'exito', 'El inicio móvil debe verificar códigos 2FA enviados como números.');
+$escapedLogin = $service->login($escapedEmail, "Prueba'Movil14", $code, null);
+$assert($escapedLogin['estatus'] === 'exito' && $codec->decode($escapedLogin['tokenApp']) === "3,21,{$date}", 'El hash escapado del sistema anterior debe autenticar con 2FA.');
+$assert($pdo->query('SELECT password FROM usuarios WHERE id=3')->fetchColumn() === $escapedHash, 'El inicio móvil cambió el hash existente.');
 
 $legacy = $service->login($legacyEmail, $password, '', null);
 $assert(($legacy['estatus'] ?? '') === 'Error' && !isset($legacy['token']) && !isset($legacy['tokenApp'])

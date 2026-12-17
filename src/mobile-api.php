@@ -65,9 +65,17 @@ try {
     $field = static fn (string $key): string => is_string($fields[$key] ?? null) ? $fields[$key] : '';
     $codec = new MobileTokenCodec((string) Env::get('MOBILE_LEGACY_TOKEN_KEY', ''));
     $service = new MobileLoginService(Database::connection(), $codec);
-    $answer = $operation === 'login'
-        ? $service->login($field('usuario'), $field('password'), trim($field('2fa')), is_string($fields['deviceToken'] ?? null) ? $fields['deviceToken'] : null)
-        : $service->renew($field('token'));
+    if ($operation === 'login') {
+        $code = $fields['2fa'] ?? '';
+        $answer = $service->login(
+            $field('usuario'),
+            $field('password'),
+            is_int($code) ? $code : trim($field('2fa')),
+            is_string($fields['deviceToken'] ?? null) ? $fields['deviceToken'] : null,
+        );
+    } else {
+        $answer = $service->renew($field('token'));
+    }
     echo json_encode($answer, JSON_THROW_ON_ERROR);
 } catch (Throwable $exception) {
     $databaseError = $exception instanceof PDOException ? $exception : $exception->getPrevious();

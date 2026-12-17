@@ -25,9 +25,13 @@ final class MobileLoginService
     }
 
     /** @return array<string,string> */
-    public function login(string $email, string $password, string $code, ?string $deviceToken): array
+    public function login(string $email, string $password, string|int $code, ?string $deviceToken): array
     {
-        $email = mb_strtolower(trim($email));
+        $submittedEmail = trim($email);
+        $email = mb_strtolower($submittedEmail);
+        if (is_int($code)) {
+            $code = $code >= 0 && $code <= 999999 ? sprintf('%06d', $code) : '';
+        }
         if (strlen($email) > 100 || strlen($password) > 4096 || !filter_var($email, FILTER_VALIDATE_EMAIL) || $password === '') {
             return self::INVALID_CREDENTIALS;
         }
@@ -45,7 +49,10 @@ final class MobileLoginService
                 return ['estatus' => self::BLOCKED, 'metodo' => 'login14'];
             }
             $user = $repository->userByEmail($email);
-            if ($user === false || !(new AuthService($repository))->verifyCurrentPassword($user, $password)) {
+            if ($user === false || (
+                !(new AuthService($repository))->verifyCurrentPassword($user, $password)
+                && !self::matchesLegacyMobileHash((string) $user['password'], $submittedEmail, $password)
+            )) {
                 $repository->logLogin($email, false);
                 return self::INVALID_CREDENTIALS;
             }
@@ -102,6 +109,19 @@ final class MobileLoginService
             $release = $this->pdo->prepare('SELECT RELEASE_LOCK(:name)');
             $release->execute(['name' => $lockName]);
         }
+    }
+
+    private static function matchesLegacyMobileHash(string $storedHash, string $email, string $password): bool
+    {
+        if (preg_match('/\A[0-9a-f]{40}\z/', $storedHash) !== 1) {
+            return false;
+        }
+        // adminLoginApp.php calculaba el hash sobre los valores escapados por MySQL.
+        $salted = strtr($email . $password, [
+            "\0" => '\\0', "\n" => '\\n', "\r" => '\\r', "\x1a" => '\\Z',
+            "\\" => "\\\\", "'" => "\\'", '"' => '\\"',
+        ]);
+        return hash_equals($storedHash, sha1(md5(sha1($salted))));
     }
 
     /** @return array<string,string> */
