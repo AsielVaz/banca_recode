@@ -61,6 +61,15 @@ $assert(is_array($login) && array_keys($login) === ['estatus', 'metodo', 'mensaj
 $today = new DateTimeImmutable('today');
 $date = $today->format('Y-m-d');
 $assert($codec->decode($login['token']) === '1' && $codec->decode($login['tokenApp']) === "1,20,{$date}", 'Los tokens no contienen los campos esperados.');
+$issuedBeforeCheck = (int) $pdo->query('SELECT COUNT(*) FROM mobile_token_registry')->fetchColumn();
+$tokenAccount = $service->authenticateToken($login['tokenApp']);
+$assert((int) ($tokenAccount['id'] ?? 0) === 1 && (int) ($tokenAccount['cliente'] ?? 0) === 20,
+    'La autenticación móvil debe obtener la cartera del token registrado.');
+$assert($service->authenticateToken($login['token']) === null
+    && $service->authenticateToken($codec->encode("1,20,{$date}")) === null,
+    'La autenticación móvil aceptó un token de identidad o sin registro.');
+$assert((int) $pdo->query('SELECT COUNT(*) FROM mobile_token_registry')->fetchColumn() === $issuedBeforeCheck,
+    'La verificación de acceso no debe emitir nuevos tokens.');
 $encoded = base64_decode($login['tokenApp'], true);
 $oldKey = hash('sha256', $key, true);
 $iv = substr($encoded, 0, 16);

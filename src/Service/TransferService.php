@@ -10,13 +10,22 @@ use RuntimeException;
 
 final class TransferService
 {
-    public function execute(int $originClient, int $destinationClient, int $userId, float $amount, string $detail, ?string $requestKey = null): void
+    /** @param array<string,mixed>|null $mobileAccount Cuenta verificada a partir de tokenApp. */
+    public function execute(
+        int $originClient,
+        int $destinationClient,
+        int $userId,
+        float $amount,
+        string $detail,
+        ?string $requestKey = null,
+        ?array $mobileAccount = null,
+    ): void
     {
         $detail = self::normalizeConcept($detail);
         if ($originClient === $destinationClient) {
             throw new InvalidArgumentException('La cartera de destino debe ser diferente a la de origen.');
         }
-        Database::transaction(function (PDO $pdo) use ($originClient, $destinationClient, $userId, $amount, $detail, $requestKey): void {
+        Database::transaction(function (PDO $pdo) use ($originClient, $destinationClient, $userId, $amount, $detail, $requestKey, $mobileAccount): void {
             if ($requestKey !== null) {
                 $tables = $pdo->query("SELECT COUNT(*) FROM information_schema.TABLES
                     WHERE TABLE_SCHEMA = DATABASE() AND ENGINE = 'InnoDB'
@@ -52,9 +61,11 @@ final class TransferService
                 }
             }
 
-            $operator = $pdo->prepare('SELECT cliente FROM usuarios WHERE id = :user FOR UPDATE');
+            $operator = $pdo->prepare('SELECT cliente, password, `2fa` FROM usuarios WHERE id = :user FOR UPDATE');
             $operator->execute(['user' => $userId]);
-            if ((int) $operator->fetchColumn() !== $originClient) {
+            $current = $operator->fetch();
+            if ($current === false || (int) $current['cliente'] !== $originClient
+                || ($mobileAccount !== null && ($current['password'] !== $mobileAccount['password'] || $current['2fa'] !== $mobileAccount['2fa']))) {
                 throw new RuntimeException('La cuenta ya no está autorizada para operar esta cartera.');
             }
 

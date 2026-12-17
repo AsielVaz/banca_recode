@@ -3,9 +3,13 @@ declare(strict_types=1);
 
 use Banca\Core\Auth;
 use Banca\Core\Csrf;
+use Banca\Core\Database;
+use Banca\Core\Env;
 use Banca\Core\Http;
 use Banca\Core\Validation;
 use Banca\Repository\BankingRepository;
+use Banca\Service\MobileLoginService;
+use Banca\Service\MobileTokenCodec;
 use Banca\Service\TransferService;
 
 require dirname(__DIR__, 2) . '/src/bootstrap.php';
@@ -21,31 +25,58 @@ if (Http::method() !== 'POST') {
     header('Allow: POST');
     $error('Usa POST para solicitar un traspaso.', 405);
 }
-if (!Auth::check()) {
-    $error('Inicia sesión para realizar el traspaso.', 401);
-}
-
 try {
-    $account = BankingRepository::make()->activeSessionAccount(Auth::id());
-    if (!Auth::matchesAccount($account) || trim((string) ($account['2fa'] ?? '')) === '') {
-        $error('Inicia sesión con la autenticación de dos factores habilitada.', 403);
+    $token = $_POST['tokenApp'] ?? $_POST['token'] ?? null;
+    $authorization = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+    if ($authorization !== '') {
+        if (preg_match('/\ABearer[ \t]+([^\s]+)\z/i', trim($authorization), $matches) !== 1) {
+            $error('El token de sesión no es válido. Inicia sesión de nuevo en la app.', 401);
+        }
+        $token = $matches[1];
     }
 
-    // El formulario anterior no enviaba un token CSRF. Admite su POST del
-    // mismo origen cuando el navegador lo acredita mediante Fetch Metadata.
-    if (isset($_POST['_csrf']) || isset($_SERVER['HTTP_X_CSRF_TOKEN'])
-        || ($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '') !== 'same-origin') {
-        try {
-            Csrf::verify();
-        } catch (RuntimeException $exception) {
-            $error($exception->getMessage(), 403);
+    $mobileAccount = null;
+    if ($token !== null) {
+        if (!is_string($token) || $token === '') {
+            $error('El token de sesión no es válido. Inicia sesión de nuevo en la app.', 401);
+        }
+        $key = (string) Env::get('MOBILE_LEGACY_TOKEN_KEY', '');
+        if ($key === '') {
+            $error('El acceso móvil a traspasos no está disponible en este momento.', 503);
+        }
+        $codec = new MobileTokenCodec($key);
+        $mobileAccount = (new MobileLoginService(Database::connection(), $codec))->authenticateToken($token);
+        if ($mobileAccount === null) {
+            $error('El token de sesión no es válido o venció. Inicia sesión de nuevo en la app.', 401);
+        }
+        $clientId = (int) $mobileAccount['cliente'];
+        $userId = (int) $mobileAccount['id'];
+    } else {
+        if (!Auth::check()) {
+            $error('Inicia sesión para realizar el traspaso.', 401);
+        }
+        $clientId = Auth::clientId();
+        $userId = Auth::id();
+        $account = BankingRepository::make()->activeSessionAccount($userId);
+        if (!Auth::matchesAccount($account) || trim((string) ($account['2fa'] ?? '')) === '') {
+            $error('Inicia sesión con la autenticación de dos factores habilitada.', 403);
+        }
+
+        // El formulario web anterior se admite cuando Fetch Metadata acredita el mismo origen.
+        if (isset($_POST['_csrf']) || isset($_SERVER['HTTP_X_CSRF_TOKEN'])
+            || ($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '') !== 'same-origin') {
+            try {
+                Csrf::verify();
+            } catch (RuntimeException $exception) {
+                $error($exception->getMessage(), 403);
+            }
         }
     }
 
     $origin = filter_var($_POST['cliente_origen'] ?? '', FILTER_VALIDATE_INT);
     $destination = filter_var($_POST['cliente_destino'] ?? '', FILTER_VALIDATE_INT);
     $requestKey = $_POST['clave_unica'] ?? '';
-    if ($origin !== Auth::clientId()) {
+    if ($origin !== $clientId) {
         $error('La cartera de origen no corresponde a tu sesión.', 403);
     }
     if ($destination === false || $destination <= 0) {
@@ -60,12 +91,13 @@ try {
         throw new InvalidArgumentException('El monto no es válido.');
     }
     (new TransferService())->execute(
-        Auth::clientId(),
+        $clientId,
         $destination,
-        Auth::id(),
+        $userId,
         Validation::money($amount),
         Validation::text($_POST['detalle'] ?? '', 'Detalle', 500, false),
         $requestKey,
+        $mobileAccount,
     );
 
     Http::json([[

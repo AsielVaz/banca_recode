@@ -103,7 +103,7 @@ Después de guardar el 2FA, el portal envía una notificación a la dirección r
 
 ## Compatibilidad con el formulario histórico de traspasos
 
-`POST /api/reboteTraspaso.php` acepta los campos del formulario histórico y responde con un arreglo JSON que contiene `estatus`, `mensaje` y `subMensaje`. Requiere una sesión activa con 2FA y toma la identidad del operador de esa sesión. Los formularios históricos del mismo origen pueden enviar la solicitud mediante Fetch Metadata. Los demás clientes deben enviar el token de sesión del formulario en `_csrf` o `X-CSRF-Token`. Aplica `database/legacy_transfer_requests.sql` antes de habilitar el endpoint para que los reintentos con `clave_unica` no dupliquen el traspaso.
+`POST /api/reboteTraspaso.php` acepta los campos del formulario histórico y responde con un arreglo JSON que contiene `estatus`, `mensaje` y `subMensaje`. La app puede autenticarse con su `tokenApp` registrado, enviado en el campo `tokenApp` o `token`, o en `Authorization: Bearer`. La cartera de origen se valida contra la cuenta del token. Las sesiones web requieren 2FA y una solicitud acreditada por Fetch Metadata del mismo origen o por el campo `_csrf` o encabezado `X-CSRF-Token`. Aplica `database/legacy_transfer_requests.sql` antes de habilitar el endpoint para que los reintentos con `clave_unica` no dupliquen el traspaso.
 
 ## Compatibilidad con la app móvil
 

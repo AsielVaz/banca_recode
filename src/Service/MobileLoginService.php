@@ -143,12 +143,39 @@ final class MobileLoginService
     {
         $today ??= new DateTimeImmutable('today');
         $date = $today->format('Y-m-d');
-        $decoded = $this->tokens->decode($token);
-        $error = [
-            'estatus' => 'Error',
+        $session = $this->validateToken($token, $today);
+        if ($session['account'] === null) {
+            return [
+                'estatus' => 'Error',
+                'metodo' => 'login14',
+                'mensaje' => $session['expired']
+                    ? 'Token vencido, inicie sesión de nuevo con su usuario, contraseña y código 2FA.'
+                    : 'No se pudo validar el acceso biométrico. Inicia sesión con tu usuario, contraseña y código 2FA para activarlo de nuevo.',
+            ];
+        }
+        $account = $session['account'];
+        $renewed = $this->tokens->encode($account['id'] . ',' . $account['cliente'] . ',' . $date);
+        $this->recordIssuedToken($renewed, $date, trim((string) $account['2fa']));
+        return [
+            'estatus' => 'exito',
             'metodo' => 'login14',
-            'mensaje' => 'No se pudo validar el acceso biométrico. Inicia sesión con tu usuario, contraseña y código 2FA para activarlo de nuevo.',
+            'mensaje' => 'Bienvenido de nuevo',
+            'tokenApp' => $renewed,
         ];
+    }
+
+    /** @return array<string,mixed>|null */
+    public function authenticateToken(string $token): ?array
+    {
+        return $this->validateToken($token, new DateTimeImmutable('today'))['account'];
+    }
+
+    /** @return array{account:array<string,mixed>|null,expired:bool} */
+    private function validateToken(string $token, DateTimeImmutable $today): array
+    {
+        $date = $today->format('Y-m-d');
+        $decoded = $this->tokens->decode($token);
+        $error = ['account' => null, 'expired' => false];
         if ($decoded === null || preg_match('/\A([1-9][0-9]{0,9}),([1-9][0-9]{0,9}),(\d{4}-\d{2}-\d{2})\z/', $decoded, $parts) !== 1) {
             return $error;
         }
@@ -161,11 +188,7 @@ final class MobileLoginService
         $expirationDay = min((int) $parsedDate->format('j'), (int) $expirationMonth->format('t'));
         $expiration = sprintf('%s-%02d', $expirationMonth->format('Y-m'), $expirationDay);
         if ($date > $expiration) {
-            return [
-                'estatus' => 'Error',
-                'metodo' => 'login14',
-                'mensaje' => 'Token vencido, inicie sesión de nuevo con su usuario, contraseña y código 2FA.',
-            ];
+            return ['account' => null, 'expired' => true];
         }
         $account = (new BankingRepository($this->pdo))->activeSessionAccount((int) $userId);
         if ($account === false || (int) $account['cliente'] !== (int) $clientId) {
@@ -181,14 +204,7 @@ final class MobileLoginService
         if ($registered->fetchColumn() === false) {
             return $error;
         }
-        $renewed = $this->tokens->encode($userId . ',' . $clientId . ',' . $date);
-        $this->recordIssuedToken($renewed, $date, $secret);
-        return [
-            'estatus' => 'exito',
-            'metodo' => 'login14',
-            'mensaje' => 'Bienvenido de nuevo',
-            'tokenApp' => $renewed,
-        ];
+        return ['account' => $account, 'expired' => false];
     }
 
     private function recordIssuedToken(string $token, string $date, string $secret): void
