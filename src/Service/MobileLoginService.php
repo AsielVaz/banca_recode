@@ -39,14 +39,22 @@ final class MobileLoginService
         $lockName = 'b14:mobile:' . substr(hash('sha256', $email), 0, 40);
         $lock->execute(['name' => $lockName]);
         if ((int) $lock->fetchColumn() !== 1) {
-            return ['estatus' => self::BLOCKED, 'metodo' => 'login14'];
+            return [
+                'estatus' => self::BLOCKED,
+                'metodo' => 'login14',
+                'mensaje' => 'Ya se está procesando un intento de inicio de sesión. Espera unos segundos y vuelve a intentar.',
+            ];
         }
 
         try {
             $repository = new BankingRepository($this->pdo);
             $ip = substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 100);
             if ($repository->failedLogins($email, $ip) >= 6) {
-                return ['estatus' => self::BLOCKED, 'metodo' => 'login14'];
+                return [
+                    'estatus' => self::BLOCKED,
+                    'metodo' => 'login14',
+                    'mensaje' => 'Inicio de sesión bloqueado por demasiados intentos fallidos. Espera una hora antes de volver a intentar.',
+                ];
             }
             $user = $repository->userByEmail($email);
             if ($user === false || (
@@ -67,7 +75,11 @@ final class MobileLoginService
             }
             if (preg_match('/\A[0-9]{6}\z/', $code) !== 1 || !(new TotpService())->verify($secret, $code, 3)) {
                 $repository->logLogin($email, false);
-                return ['estatus' => '2FA no valido', 'metodo' => 'login14'];
+                return [
+                    'estatus' => '2FA no valido',
+                    'metodo' => 'login14',
+                    'mensaje' => 'El código 2FA es incorrecto o ha vencido. Ingresa el código actual de tu aplicación de autenticación.',
+                ];
             }
             $userId = (int) $account['id'];
             $clientId = (int) $account['cliente'];

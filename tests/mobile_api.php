@@ -43,7 +43,12 @@ $invalidCredentials = ['estatus' => 'Error', 'metodo' => 'login14', 'mensaje' =>
 $assert($service->login($email, 'incorrecta', '', 'no-guardar') === $invalidCredentials, 'La contraseña incorrecta debe devolver un error de credenciales.');
 $assert($service->login('desconocido@example.test', $password, '', null) === $invalidCredentials, 'El correo desconocido debe recibir el mismo error.');
 $assert($service->login('', '', '', null) === $invalidCredentials, 'Las credenciales vacías deben devolver un error de credenciales.');
-$assert($service->login($email, $password, '', 'no-guardar') === ['estatus' => '2FA no valido', 'metodo' => 'login14'],
+$invalidTotp = [
+    'estatus' => '2FA no valido',
+    'metodo' => 'login14',
+    'mensaje' => 'El código 2FA es incorrecto o ha vencido. Ingresa el código actual de tu aplicación de autenticación.',
+];
+$assert($service->login($email, $password, '', 'no-guardar') === $invalidTotp,
     'No se conservó la respuesta de 2FA inválido.');
 $assert($pdo->query('SELECT apple_token FROM clientes WHERE id=20')->fetchColumn() === 'anterior', 'Un acceso no autorizado modificó la notificación.');
 
@@ -89,5 +94,16 @@ $assert($service->renew($login['tokenApp'], $today)['estatus'] === 'Error', 'La 
 $replaceTotp->execute(['secret' => $secret]);
 $pdo->exec('DELETE FROM mobile_token_registry');
 $assert($service->renew($login['tokenApp'], $today)['estatus'] === 'Error', 'La renovación aceptó un token sin registro de emisión.');
+
+$recordFailure = $pdo->prepare("INSERT INTO logsesiones (usuario, ip, hora_i, fecha, tipo) VALUES (:email,'192.0.2.1',CURTIME(),CURDATE(),'Error')");
+for ($i = 0; $i < 6; $i++) {
+    $recordFailure->execute(['email' => $email]);
+}
+$blocked = $service->login($email, $password, $code, null);
+$assert($blocked === [
+    'estatus' => 'Inicio de sesion bloqueado por 1 hora debido a exceso de intentos fallidos.',
+    'metodo' => 'login14',
+    'mensaje' => 'Inicio de sesión bloqueado por demasiados intentos fallidos. Espera una hora antes de volver a intentar.',
+], 'El bloqueo por reintentos debe incluir un mensaje específico y conservar el estado histórico.');
 
 echo "API móvil correcta: respuestas, 2FA, notificaciones y compatibilidad del token verificadas.\n";
