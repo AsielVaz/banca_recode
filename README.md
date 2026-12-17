@@ -107,6 +107,8 @@ Después de guardar el 2FA, el portal envía una notificación a la dirección r
 
 ## Compatibilidad con la app móvil
 
+- `POST /api/bancaCarterasApi.php` atiende el formulario existente de la app con `token`, `accion`, `carteraDestino`, `monto` y `detalle`. También acepta `clienteOrigen` para `traspasoAbsoluto`, que sólo puede corresponder a la cartera del token. Devuelve los destinos autorizados, incluidas las excepciones registradas. Para usarlo con la app instalada, la URL pública que ya llama la app debe servirse desde este controlador conservando el dominio, la ruta y el cuerpo de la petición. Un reenvío que ya eliminó el token no puede autenticar el traspaso.
+- Aplica `database/mobile_transfer_replays.sql` antes de habilitar esta ruta. Cuando la app no manda `clave_unica`, dos solicitudes idénticas del mismo usuario y cartera en 60 segundos se tratan como un mismo traspaso. Si la app envía una clave, se usa el registro de `legacy_transfer_requests.sql`.
 - `POST /api/adminLoginApp.php` recibe `usuario`, `password`, `2fa` y `deviceToken` opcional. Conserva los campos y mensajes de acceso y registra el token de notificaciones. Las cuentas con 2FA requieren un código válido. El campo antiguo `tokenFace` no sustituye ese control.
 - `POST /api/loginToken.php` recibe `token` y renueva `tokenApp` hasta dos meses calendario después de su emisión si la cuenta y su cartera siguen activas y la emisión está registrada. Si el mes de vencimiento no tiene el día de emisión, el token vence al final de ese mes. Conserva la respuesta de éxito y el prefijo de token vencido.
 - `GET /api/dameBancoCatalogoL.php?numero={BIN}` devuelve el cuerpo original del proveedor, incluido `0` cuando no hay coincidencias. Sólo consulta prefijos numéricos de 6 a 8 dígitos.

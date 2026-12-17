@@ -26,10 +26,12 @@ final class TransferService
             throw new InvalidArgumentException('La cartera de destino debe ser diferente a la de origen.');
         }
         Database::transaction(function (PDO $pdo) use ($originClient, $destinationClient, $userId, $amount, $detail, $requestKey, $mobileAccount): void {
-            if ($requestKey !== null) {
-                $tables = $pdo->query("SELECT COUNT(*) FROM information_schema.TABLES
+            if ($requestKey !== null || $mobileAccount !== null) {
+                $requestTable = $requestKey !== null ? 'legacy_transfer_requests' : 'mobile_transfer_replays';
+                $tables = $pdo->prepare("SELECT COUNT(*) FROM information_schema.TABLES
                     WHERE TABLE_SCHEMA = DATABASE() AND ENGINE = 'InnoDB'
-                    AND TABLE_NAME IN ('clientes', 'usuarios', 'pagos', 'mailer_movimientos', 'transfer_exceptions', 'legacy_transfer_requests')");
+                    AND TABLE_NAME IN ('clientes', 'usuarios', 'pagos', 'mailer_movimientos', 'transfer_exceptions', :request_table)");
+                $tables->execute(['request_table' => $requestTable]);
                 if ((int) $tables->fetchColumn() !== 6) {
                     throw new RuntimeException('El registro de traspasos no está disponible en este momento.');
                 }
@@ -72,6 +74,10 @@ final class TransferService
             if ($requestKey !== null && !$this->registerLegacyRequest($pdo, $originClient, $destinationClient, $amount, $detail, $requestKey)) {
                 return;
             }
+            if ($requestKey === null && $mobileAccount !== null
+                && !$this->registerMobileRequest($pdo, $originClient, $destinationClient, $userId, $amount, $detail)) {
+                return;
+            }
 
             $lock = $pdo->prepare('SELECT id FROM pagos WHERE nombre = :client ORDER BY id DESC LIMIT 1 FOR UPDATE');
             $lock->execute(['client' => $originClient]);
@@ -101,6 +107,24 @@ final class TransferService
             $notify->execute(['client' => $originClient]);
             $notify->execute(['client' => $destinationClient]);
         });
+    }
+
+    private function registerMobileRequest(PDO $pdo, int $origin, int $destination, int $user, float $amount, string $detail): bool
+    {
+        // El origen ya está bloqueado. El cliente antiguo puede repetir el mismo POST sin clave.
+        $request = hash('sha256', $user . ':' . $destination . ':' . (int) round($amount * 100) . ':' . $detail, true);
+        $params = ['origin' => $origin, 'request' => $request];
+        $recent = $pdo->prepare('SELECT 1 FROM mobile_transfer_replays
+            WHERE origin_client_id = :origin AND request_hash = :request
+            AND recorded_at >= CURRENT_TIMESTAMP - INTERVAL 60 SECOND');
+        $recent->execute($params);
+        if ($recent->fetchColumn() !== false) {
+            return false;
+        }
+        $record = $pdo->prepare('INSERT INTO mobile_transfer_replays (origin_client_id, request_hash, recorded_at)
+            VALUES (:origin, :request, CURRENT_TIMESTAMP) ON DUPLICATE KEY UPDATE recorded_at = CURRENT_TIMESTAMP');
+        $record->execute($params);
+        return true;
     }
 
     private function registerLegacyRequest(PDO $pdo, int $origin, int $destination, float $amount, string $detail, string $key): bool
