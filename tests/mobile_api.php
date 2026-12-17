@@ -36,7 +36,10 @@ $assert = static function (bool $condition, string $message): void {
         throw new RuntimeException($message);
     }
 };
-$assert($service->login($email, 'incorrecta', '', 'no-guardar') === null, 'El fallo de contraseña cambió el cuerpo vacío.');
+$invalidCredentials = ['estatus' => 'Error', 'metodo' => 'login14', 'mensaje' => 'Usuario o contraseña incorrectos.'];
+$assert($service->login($email, 'incorrecta', '', 'no-guardar') === $invalidCredentials, 'La contraseña incorrecta debe devolver un error de credenciales.');
+$assert($service->login('desconocido@example.test', $password, '', null) === $invalidCredentials, 'El correo desconocido debe recibir el mismo error.');
+$assert($service->login('', '', '', null) === $invalidCredentials, 'Las credenciales vacías deben devolver un error de credenciales.');
 $assert($service->login($email, $password, '', 'no-guardar') === ['estatus' => '2FA no valido', 'metodo' => 'login14'],
     'No se conservó la respuesta de 2FA inválido.');
 $assert($pdo->query('SELECT apple_token FROM clientes WHERE id=20')->fetchColumn() === 'anterior', 'Un acceso no autorizado modificó la notificación.');

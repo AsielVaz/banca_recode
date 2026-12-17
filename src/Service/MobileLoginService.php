@@ -12,6 +12,11 @@ final class MobileLoginService
 {
     private const BLOCKED = 'Inicio de sesion bloqueado por 1 hora debido a exceso de intentos fallidos.';
     private const ENROLL_TOTP = 'Configura el 2FA en banca.sistema14.com para acceder desde la app.';
+    private const INVALID_CREDENTIALS = [
+        'estatus' => 'Error',
+        'metodo' => 'login14',
+        'mensaje' => 'Usuario o contraseña incorrectos.',
+    ];
 
     public function __construct(
         private readonly PDO $pdo,
@@ -19,12 +24,12 @@ final class MobileLoginService
     ) {
     }
 
-    /** @return array<string,string>|null */
-    public function login(string $email, string $password, string $code, ?string $deviceToken): ?array
+    /** @return array<string,string> */
+    public function login(string $email, string $password, string $code, ?string $deviceToken): array
     {
         $email = mb_strtolower(trim($email));
         if (strlen($email) > 100 || strlen($password) > 4096 || !filter_var($email, FILTER_VALIDATE_EMAIL) || $password === '') {
-            return null;
+            return self::INVALID_CREDENTIALS;
         }
         $lock = $this->pdo->prepare('SELECT GET_LOCK(:name, 2)');
         $lockName = 'b14:mobile:' . substr(hash('sha256', $email), 0, 40);
@@ -42,12 +47,12 @@ final class MobileLoginService
             $user = $repository->userByEmail($email);
             if ($user === false || !(new AuthService($repository))->verifyCurrentPassword($user, $password)) {
                 $repository->logLogin($email, false);
-                return null;
+                return self::INVALID_CREDENTIALS;
             }
             $account = $repository->activeSessionAccount((int) $user['id']);
             if ($account === false || (int) $account['cliente'] !== (int) $user['cliente'] || $account['password'] !== $user['password']) {
                 $repository->logLogin($email, false);
-                return null;
+                return self::INVALID_CREDENTIALS;
             }
             $secret = trim((string) ($account['2fa'] ?? ''));
             if ($secret === '') {
@@ -77,7 +82,7 @@ final class MobileLoginService
                 ]);
                 if ($current->fetchColumn() === false) {
                     $this->pdo->rollBack();
-                    return null;
+                    return self::INVALID_CREDENTIALS;
                 }
                 if ($deviceToken !== null && strlen($deviceToken) <= 4096) {
                     $device = $this->pdo->prepare('UPDATE clientes SET apple_token = :token WHERE id = :id AND activo = 1');

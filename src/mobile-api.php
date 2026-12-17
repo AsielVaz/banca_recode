@@ -68,9 +68,7 @@ try {
     $answer = $operation === 'login'
         ? $service->login($field('usuario'), $field('password'), trim($field('2fa')), is_string($fields['deviceToken'] ?? null) ? $fields['deviceToken'] : null)
         : $service->renew($field('token'));
-    if ($answer !== null) {
-        echo json_encode($answer, JSON_THROW_ON_ERROR);
-    }
+    echo json_encode($answer, JSON_THROW_ON_ERROR);
 } catch (Throwable $exception) {
     $databaseError = $exception instanceof PDOException ? $exception : $exception->getPrevious();
     $driverCode = $databaseError instanceof PDOException ? (int) ($databaseError->errorInfo[1] ?? 0) : 0;
