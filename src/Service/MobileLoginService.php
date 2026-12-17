@@ -32,7 +32,9 @@ final class MobileLoginService
         if (is_int($code)) {
             $code = $code >= 0 && $code <= 999999 ? sprintf('%06d', $code) : '';
         }
-        if (strlen($email) > 100 || strlen($password) > 4096 || !filter_var($email, FILTER_VALIDATE_EMAIL) || $password === '') {
+        // El campo email histórico también contiene identificadores internos.
+        if ($email === '' || strlen($email) > 100 || preg_match('/[\x00-\x1f\x7f]/', $email) === 1
+            || $password === '' || strlen($password) > 4096) {
             return self::INVALID_CREDENTIALS;
         }
         $lock = $this->pdo->prepare('SELECT GET_LOCK(:name, 2)');
@@ -142,7 +144,11 @@ final class MobileLoginService
         $today ??= new DateTimeImmutable('today');
         $date = $today->format('Y-m-d');
         $decoded = $this->tokens->decode($token);
-        $error = ['estatus' => 'Error', 'metodo' => 'login14', 'mensaje' => "Token vencido, inicie sesión de nuevo {$date} - "];
+        $error = [
+            'estatus' => 'Error',
+            'metodo' => 'login14',
+            'mensaje' => 'No se pudo validar el acceso biométrico. Inicia sesión con tu usuario, contraseña y código 2FA para activarlo de nuevo.',
+        ];
         if ($decoded === null || preg_match('/\A([1-9][0-9]{0,9}),([1-9][0-9]{0,9}),(\d{4}-\d{2}-\d{2})\z/', $decoded, $parts) !== 1) {
             return $error;
         }
@@ -151,12 +157,15 @@ final class MobileLoginService
         if ($parsedDate === false || $parsedDate->format('Y-m-d') !== $issued || $issued > $date) {
             return $error;
         }
-        $error['mensaje'] .= $issued;
         $expirationMonth = $parsedDate->modify('first day of +2 months');
         $expirationDay = min((int) $parsedDate->format('j'), (int) $expirationMonth->format('t'));
         $expiration = sprintf('%s-%02d', $expirationMonth->format('Y-m'), $expirationDay);
         if ($date > $expiration) {
-            return $error;
+            return [
+                'estatus' => 'Error',
+                'metodo' => 'login14',
+                'mensaje' => 'Token vencido, inicie sesión de nuevo con su usuario, contraseña y código 2FA.',
+            ];
         }
         $account = (new BankingRepository($this->pdo))->activeSessionAccount((int) $userId);
         if ($account === false || (int) $account['cliente'] !== (int) $clientId) {

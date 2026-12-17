@@ -27,7 +27,7 @@ $insert = $pdo->prepare("INSERT INTO usuarios VALUES (:id,'Móvil','De','Prueba'
 $insert->execute(['id' => 1, 'email' => $email, 'password' => password_hash($password, PASSWORD_DEFAULT), 'client' => 20, 'secret' => $secret]);
 $legacyEmail = 'legacy@example.test';
 $insert->execute(['id' => 2, 'email' => $legacyEmail, 'password' => sha1(md5(sha1($legacyEmail . $password))), 'client' => 21, 'secret' => '']);
-$escapedEmail = 'legacy-escaped@example.test';
+$escapedEmail = 'legacy-escaped@interno';
 $escapedHash = sha1(md5(sha1($escapedEmail . "Prueba\\'Movil14")));
 $insert->execute(['id' => 3, 'email' => $escapedEmail, 'password' => $escapedHash, 'client' => 21, 'secret' => $secret]);
 
@@ -72,7 +72,8 @@ $assert($pdo->query('SELECT apple_token FROM clientes WHERE id=20')->fetchColumn
 $numericLogin = $service->login($email, $password, (int) $code, null);
 $assert($numericLogin['estatus'] === 'exito', 'El inicio móvil debe verificar códigos 2FA enviados como números.');
 $escapedLogin = $service->login($escapedEmail, "Prueba'Movil14", $code, null);
-$assert($escapedLogin['estatus'] === 'exito' && $codec->decode($escapedLogin['tokenApp']) === "3,21,{$date}", 'El hash escapado del sistema anterior debe autenticar con 2FA.');
+$assert($escapedLogin['estatus'] === 'exito' && $codec->decode($escapedLogin['tokenApp']) === "3,21,{$date}",
+    'Un identificador interno con hash histórico debe autenticar con 2FA.');
 $assert($pdo->query('SELECT password FROM usuarios WHERE id=3')->fetchColumn() === $escapedHash, 'El inicio móvil cambió el hash existente.');
 
 $legacy = $service->login($legacyEmail, $password, '', null);
@@ -92,7 +93,8 @@ $register->execute([
 ]);
 $assert($service->renew($monthEndToken, new DateTimeImmutable('2026-02-28'))['estatus'] === 'exito',
     'El token debe ser renovable el último día de un mes de vencimiento más corto.');
-$assert($service->renew($monthEndToken, new DateTimeImmutable('2026-03-01'))['estatus'] === 'Error',
+$expired = $service->renew($monthEndToken, new DateTimeImmutable('2026-03-01'));
+$assert($expired['estatus'] === 'Error' && str_starts_with($expired['mensaje'], 'Token vencido'),
     'El token debe vencer al día siguiente de cumplir dos meses calendario.');
 $pdo->exec('UPDATE usuarios SET cliente=21 WHERE id=1');
 $assert($service->renew($login['tokenApp'], $today)['estatus'] === 'Error', 'La renovación aceptó una cartera reasignada.');
@@ -103,7 +105,9 @@ $replaceTotp->execute(['secret' => $totp->generateSecret()]);
 $assert($service->renew($login['tokenApp'], $today)['estatus'] === 'Error', 'La renovación aceptó un token de un 2FA reemplazado.');
 $replaceTotp->execute(['secret' => $secret]);
 $pdo->exec('DELETE FROM mobile_token_registry');
-$assert($service->renew($login['tokenApp'], $today)['estatus'] === 'Error', 'La renovación aceptó un token sin registro de emisión.');
+$unregistered = $service->renew($login['tokenApp'], $today->modify('+3 days'));
+$assert($unregistered['estatus'] === 'Error' && str_starts_with($unregistered['mensaje'], 'No se pudo validar el acceso biométrico'),
+    'Un token reciente sin registro debe pedir un nuevo acceso sin indicar que venció.');
 
 $recordFailure = $pdo->prepare("INSERT INTO logsesiones (usuario, ip, hora_i, fecha, tipo) VALUES (:email,'192.0.2.1',CURTIME(),CURDATE(),'Error')");
 for ($i = 0; $i < 6; $i++) {
