@@ -101,6 +101,10 @@ Una cuenta sin 2FA puede iniciar sesión en el portal para configurarlo. La pant
 
 Después de guardar el 2FA, el portal envía una notificación a la dirección registrada en `usuarios.email` mediante el transporte de correo de PHP. Configura `SECURITY_MAIL_FROM` con un remitente válido del servidor y verifica el transporte al desplegar. Si el envío no es aceptado, la pantalla de Seguridad avisa al usuario y la activación se conserva.
 
+## Compatibilidad con el formulario histórico de traspasos
+
+`POST /api/reboteTraspaso.php` acepta los campos del formulario histórico y responde con un arreglo JSON que contiene `estatus`, `mensaje` y `subMensaje`. Requiere una sesión activa con 2FA y toma la identidad del operador de esa sesión. Los formularios históricos del mismo origen pueden enviar la solicitud mediante Fetch Metadata. Los demás clientes deben enviar el token de sesión del formulario en `_csrf` o `X-CSRF-Token`. Aplica `database/legacy_transfer_requests.sql` antes de habilitar el endpoint para que los reintentos con `clave_unica` no dupliquen el traspaso.
+
 ## Compatibilidad con la app móvil
 
 - `POST /api/adminLoginApp.php` recibe `usuario`, `password`, `2fa` y `deviceToken` opcional. Conserva los campos y mensajes de acceso y registra el token de notificaciones. Las cuentas con 2FA requieren un código válido. El campo antiguo `tokenFace` no sustituye ese control.

@@ -10,13 +10,22 @@ use RuntimeException;
 
 final class TransferService
 {
-    public function execute(int $originClient, int $destinationClient, int $userId, float $amount, string $detail): void
+    public function execute(int $originClient, int $destinationClient, int $userId, float $amount, string $detail, ?string $requestKey = null): void
     {
         $detail = self::normalizeConcept($detail);
         if ($originClient === $destinationClient) {
             throw new InvalidArgumentException('La cartera de destino debe ser diferente a la de origen.');
         }
-        Database::transaction(function (PDO $pdo) use ($originClient, $destinationClient, $userId, $amount, $detail): void {
+        Database::transaction(function (PDO $pdo) use ($originClient, $destinationClient, $userId, $amount, $detail, $requestKey): void {
+            if ($requestKey !== null) {
+                $tables = $pdo->query("SELECT COUNT(*) FROM information_schema.TABLES
+                    WHERE TABLE_SCHEMA = DATABASE() AND ENGINE = 'InnoDB'
+                    AND TABLE_NAME IN ('clientes', 'usuarios', 'pagos', 'mailer_movimientos', 'transfer_exceptions', 'legacy_transfer_requests')");
+                if ((int) $tables->fetchColumn() !== 6) {
+                    throw new RuntimeException('El registro de traspasos no está disponible en este momento.');
+                }
+            }
+
             // Se bloquean en orden estable y se vuelve a validar aquí para que
             // ni un POST manipulado ni un cambio concurrente evadan la regla.
             $clients = $pdo->prepare('SELECT id, activo, grupo, lidera FROM clientes WHERE id IN (:origin, :destination) ORDER BY id FOR UPDATE');
@@ -49,6 +58,10 @@ final class TransferService
                 throw new RuntimeException('La cuenta ya no está autorizada para operar esta cartera.');
             }
 
+            if ($requestKey !== null && !$this->registerLegacyRequest($pdo, $originClient, $destinationClient, $amount, $detail, $requestKey)) {
+                return;
+            }
+
             $lock = $pdo->prepare('SELECT id FROM pagos WHERE nombre = :client ORDER BY id DESC LIMIT 1 FOR UPDATE');
             $lock->execute(['client' => $originClient]);
             $lock->fetchColumn();
@@ -77,6 +90,26 @@ final class TransferService
             $notify->execute(['client' => $originClient]);
             $notify->execute(['client' => $destinationClient]);
         });
+    }
+
+    private function registerLegacyRequest(PDO $pdo, int $origin, int $destination, float $amount, string $detail, string $key): bool
+    {
+        // La cartera de origen ya está bloqueada. La clave se confirma junto con el traspaso.
+        $keyHash = hash('sha256', $key, true);
+        $payloadHash = hash('sha256', $destination . ':' . (int) round($amount * 100) . ':' . $detail, true);
+        $lookup = $pdo->prepare('SELECT payload_hash FROM legacy_transfer_requests WHERE origin_client_id = :origin AND request_key = :request');
+        $lookup->execute(['origin' => $origin, 'request' => $keyHash]);
+        $previous = $lookup->fetchColumn();
+        if ($previous !== false) {
+            if (!hash_equals($previous, $payloadHash)) {
+                throw new RuntimeException('La clave única ya fue utilizada para otro traspaso.');
+            }
+            return false;
+        }
+
+        $insert = $pdo->prepare('INSERT INTO legacy_transfer_requests (origin_client_id, request_key, payload_hash) VALUES (:origin, :request, :payload)');
+        $insert->execute(['origin' => $origin, 'request' => $keyHash, 'payload' => $payloadHash]);
+        return true;
     }
 
     public static function normalizeConcept(mixed $concept): string
