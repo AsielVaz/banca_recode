@@ -25,7 +25,7 @@ final class PaymentsStatementExport
                 $this->text($movement['tipo_movimiento']),
                 $this->text($movement['descripcion']),
                 $this->text($movement['detalle']),
-                $this->text($movement['banco']),
+                $this->text((string) $movement['banco'] === '99' ? 'Traspaso interno' : $movement['banco']),
                 $this->text($movement['status']),
                 $credit > 0 ? $this->money($credit) : null,
                 $credit < 0 ? $this->money(abs($credit)) : null,
