@@ -18,7 +18,7 @@ use Banca\Service\BatchTemplateService;
 use Banca\Service\OperationToken;
 use Banca\Service\LegacyCepPdf;
 use Banca\Service\WithdrawalReceiptPdf;
-use Banca\Service\StpStatementExport;
+use Banca\Service\PaymentsStatementExport;
 use Banca\Service\TotpEnrollment;
 use Banca\Service\TransferService;
 use Banca\Service\WithdrawalService;
@@ -180,23 +180,23 @@ if ($route === '/security/totp/enable' && $method === 'POST') {
 }
 
 if ($route === '/movements/statement' && $method === 'GET') {
-    $month = new DateTimeImmutable('first day of this month', new DateTimeZone('America/Mexico_City'));
+    $month = new DateTimeImmutable('first day of this month');
     $clientId = Auth::clientId();
     try {
-        $movements = $repository->monthlyStpMovements(
-            $clientId,
-            $month->format('Y-m-d'),
-            $month->modify('+1 month')->format('Y-m-d'),
-        );
-        $xlsx = (new StpStatementExport())->build($movements);
+        $from = Validation::date($_GET['from'] ?? $month->format('Y-m-d'), 'La fecha de inicio');
+        $to = Validation::date($_GET['to'] ?? $month->modify('last day of this month')->format('Y-m-d'), 'La fecha de fin');
+        if ($from > $to) {
+            throw new InvalidArgumentException('La fecha de inicio debe ser igual o anterior a la fecha de fin.');
+        }
+        $movements = $repository->statementPayments($clientId, $from, $to);
+        $xlsx = (new PaymentsStatementExport())->build($movements);
     } catch (Throwable $exception) {
         Flash::set('error', operationError($exception, 'No fue posible descargar el estado de cuenta.'));
         Http::redirect('/movements');
     }
 
-    $period = $month->format('Y-m');
     header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    header("Content-Disposition: attachment; filename=\"estado-stp-cartera-{$clientId}-{$period}.xlsx\"");
+    header("Content-Disposition: attachment; filename=\"estado-cartera-{$clientId}-{$from}_{$to}.xlsx\"");
     echo $xlsx;
     exit;
 }
@@ -237,7 +237,14 @@ if ($route === '/' && $method === 'GET') {
 }
 
 if ($route === '/movements' && $method === 'GET') {
-    View::render('movements', ['title' => 'Movimientos', 'balance' => $balance, 'movements' => $repository->movements(Auth::clientId(), 300)]);
+    $month = new DateTimeImmutable('first day of this month');
+    View::render('movements', [
+        'title' => 'Movimientos',
+        'balance' => $balance,
+        'movements' => $repository->movements(Auth::clientId(), 300),
+        'statementFrom' => $month->format('Y-m-d'),
+        'statementTo' => $month->modify('last day of this month')->format('Y-m-d'),
+    ]);
     exit;
 }
 

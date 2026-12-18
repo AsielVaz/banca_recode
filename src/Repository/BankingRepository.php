@@ -161,21 +161,22 @@ final class BankingRepository
     }
 
     /** @return iterable<array<string, mixed>> */
-    public function monthlyStpMovements(int $clientId, string $from, string $until): iterable
+    public function statementPayments(int $clientId, string $from, string $to): iterable
     {
-        $statement = $this->pdo->prepare("SELECT id, tipo_movimiento, descripcion, detalle, saldo_acreditable,
-            CASE WHEN fecha_asignacion >= '1000-01-01' THEN fecha_asignacion ELSE fecha_operacion END AS fecha_movimiento
-            FROM pagos
-            WHERE nombre = :client AND banco = 'STP' AND (
-                (fecha_asignacion >= :from_assigned AND fecha_asignacion < :until_assigned)
-                OR ((fecha_asignacion IS NULL OR fecha_asignacion < '1000-01-01')
-                    AND fecha_operacion >= :from_operation AND fecha_operacion < :until_operation)
-            )
+        $statement = $this->pdo->prepare("SELECT * FROM (
+                SELECT id, tipo_movimiento, descripcion, detalle, banco, status, monto, saldo_acreditable,
+                    CASE
+                        WHEN fecha_asignacion >= '1000-01-01' THEN fecha_asignacion
+                        WHEN fecha_operacion >= '1000-01-01' THEN fecha_operacion
+                        ELSE fecha_captura
+                    END AS fecha_movimiento
+                FROM pagos WHERE nombre = :client
+            ) AS statement_rows
+            WHERE fecha_movimiento BETWEEN :from AND :to
             ORDER BY fecha_movimiento, id");
         $statement->execute([
             'client' => (string) $clientId,
-            'from_assigned' => $from, 'until_assigned' => $until,
-            'from_operation' => $from, 'until_operation' => $until,
+            'from' => $from, 'to' => $to,
         ]);
         yield from $statement;
     }
@@ -184,7 +185,13 @@ final class BankingRepository
     public function withdrawals(int $clientId, int $limit = 100): array
     {
         $limit = max(1, min($limit, 500));
-        $statement = $this->pdo->prepare("SELECT p.id, p.nombre, p.tarjeta, p.clabe, p.institucion, b.nombre_corto AS banco, p.monto, p.fecha_creacion, p.fecha_ejecucion, p.status, p.status_banxico, p.folio, p.estado, p.causa_devolucion, p.cep, p.concepto FROM pre_ejecuta_plantilla p LEFT JOIN stp_cat_bancos b ON b.cve_id = LPAD(p.institucion, 3, '0') WHERE p.cliente = :client ORDER BY p.id DESC LIMIT {$limit}");
+        $statement = $this->pdo->prepare("SELECT p.id, p.nombre, p.tarjeta, p.clabe, p.institucion,
+            (SELECT b.nombre_corto FROM stp_cat_bancos b
+                WHERE b.cve_id = LPAD(p.institucion, 3, '0')
+                ORDER BY (b.activo = 1) DESC, b.id ASC
+                LIMIT 1) AS banco,
+            p.monto, p.fecha_creacion, p.fecha_ejecucion, p.status, p.status_banxico, p.folio, p.estado, p.causa_devolucion, p.cep, p.concepto
+            FROM pre_ejecuta_plantilla p WHERE p.cliente = :client ORDER BY p.id DESC LIMIT {$limit}");
         $statement->execute(['client' => $clientId]);
         return $statement->fetchAll();
     }

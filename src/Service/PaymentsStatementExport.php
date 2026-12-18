@@ -6,14 +6,16 @@ namespace Banca\Service;
 use RuntimeException;
 use Shuchkin\SimpleXLSXGen;
 
-final class StpStatementExport
+final class PaymentsStatementExport
 {
     /** @param iterable<array<string, mixed>> $movements */
     public function build(iterable $movements): string
     {
-        $rows = [['<b>Fecha</b>', '<b>ID de movimiento</b>', '<b>Tipo</b>', '<b>Descripción</b>', '<b>Concepto</b>', '<b>Cargo (MXN)</b>', '<b>Abono (MXN)</b>']];
+        $rows = [[
+            '<b>Fecha</b>', '<b>ID de movimiento</b>', '<b>Tipo</b>', '<b>Descripción</b>', '<b>Concepto</b>',
+            '<b>Banco</b>', '<b>Estado</b>', '<b>Monto real (MXN)</b>', '<b>Saldo acreditable (MXN)</b>',
+        ]];
         foreach ($movements as $movement) {
-            $amount = round((float) $movement['saldo_acreditable'], 2);
             [$year, $month, $day] = explode('-', $movement['fecha_movimiento']);
             $date = SimpleXLSXGen::date2excel((int) $year, (int) $month, (int) $day);
             $rows[] = [
@@ -22,21 +24,25 @@ final class StpStatementExport
                 $this->text($movement['tipo_movimiento']),
                 $this->text($movement['descripcion']),
                 $this->text($movement['detalle']),
-                $amount < 0 ? $this->money(-$amount) : null,
-                $amount >= 0 ? $this->money($amount) : null,
+                $this->text($movement['banco']),
+                $this->text($movement['status']),
+                $this->money($movement['monto']),
+                $this->money($movement['saldo_acreditable']),
             ];
         }
 
-        $xlsx = (string) SimpleXLSXGen::fromArray($rows, 'Movimientos STP')
+        $xlsx = (string) SimpleXLSXGen::fromArray($rows, 'Pagos')
             ->freezePanes('A2')
-            ->autoFilter('A1:G' . count($rows))
+            ->autoFilter('A1:I' . count($rows))
             ->setColWidth('A', 14)
             ->setColWidth('B', 20)
             ->setColWidth('C', 22)
             ->setColWidth('D', 42)
             ->setColWidth('E', 34)
             ->setColWidth('F', 17)
-            ->setColWidth('G', 17);
+            ->setColWidth('G', 17)
+            ->setColWidth('H', 22)
+            ->setColWidth('I', 27);
 
         if ($xlsx === '') {
             throw new RuntimeException('No fue posible generar el archivo Excel.');
@@ -50,8 +56,8 @@ final class StpStatementExport
         return SimpleXLSXGen::raw($text);
     }
 
-    private function money(float $amount): string
+    private function money(mixed $amount): ?string
     {
-        return '<style nf="#,##0.00">' . number_format($amount, 2, '.', '') . '</style>';
+        return is_numeric($amount) ? '<style nf="#,##0.00########">' . $amount . '</style>' : null;
     }
 }

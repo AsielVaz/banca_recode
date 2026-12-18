@@ -34,4 +34,21 @@ if (is_string($missing)) {
     }
 }
 
-echo "Resolución bancaria correcta: CLABE consultada por prefijo en stp_cat_bancos.\n";
+$pdo->exec('CREATE TEMPORARY TABLE stp_cat_bancos (id INT PRIMARY KEY, cve_id CHAR(3), nombre_corto VARCHAR(60), activo TINYINT)');
+$pdo->exec("INSERT INTO stp_cat_bancos VALUES (1,'072','Banco anterior',0),(2,'072','BANORTE',1),(3,'072','Banco Mercantil del Norte',1)");
+$pdo->exec('CREATE TEMPORARY TABLE pre_ejecuta_plantilla (
+    id INT PRIMARY KEY, cliente INT, institucion INT, folio VARCHAR(30), nombre VARCHAR(60),
+    tarjeta VARCHAR(16), clabe VARCHAR(18), monto DECIMAL(14,2), fecha_creacion DATETIME,
+    fecha_ejecucion DATETIME, status VARCHAR(30), status_banxico VARCHAR(30),
+    estado VARCHAR(30), causa_devolucion VARCHAR(100), cep VARCHAR(255), concepto VARCHAR(100)
+)');
+$pdo->exec("INSERT INTO pre_ejecuta_plantilla (id, cliente, institucion, folio) VALUES
+    (100,1,99,'OTRO-RETIRO'),(101,1,72,'MISMO-FOLIO'),(102,1,72,'MISMO-FOLIO'),(103,2,72,'OTRA-CARTERA')");
+
+$withdrawals = $repository->withdrawals(1, 3);
+if (array_column($withdrawals, 'id') !== [102, 101, 100]
+    || array_column($withdrawals, 'banco') !== ['BANORTE', 'BANORTE', null]) {
+    throw new RuntimeException('El catálogo duplicó retiros, alteró su orden o excluyó un retiro sin banco.');
+}
+
+echo "Resolución bancaria correcta: prefijos CLABE y un banco por retiro en el listado.\n";

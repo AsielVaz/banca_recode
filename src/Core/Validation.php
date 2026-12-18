@@ -37,6 +37,15 @@ final class Validation
         return $account;
     }
 
+    public static function date(mixed $value, string $field): string
+    {
+        if (!is_string($value) || preg_match('/\A([1-9][0-9]{3})-([0-9]{2})-([0-9]{2})\z/', $value, $parts) !== 1
+            || !checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1])) {
+            throw new InvalidArgumentException("{$field} no es válida.");
+        }
+        return $value;
+    }
+
     public static function money(mixed $value): float
     {
         $normalized = str_replace([',', '$', ' '], '', (string) $value);
