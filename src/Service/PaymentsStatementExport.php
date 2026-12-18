@@ -13,11 +13,12 @@ final class PaymentsStatementExport
     {
         $rows = [[
             '<b>Fecha</b>', '<b>ID de movimiento</b>', '<b>Tipo</b>', '<b>Descripción</b>', '<b>Concepto</b>',
-            '<b>Banco</b>', '<b>Estado</b>', '<b>Monto real (MXN)</b>', '<b>Saldo acreditable (MXN)</b>',
+            '<b>Banco</b>', '<b>Estado</b>', '<b>Depósitos (MXN)</b>', '<b>Retiros (MXN)</b>',
         ]];
         foreach ($movements as $movement) {
             [$year, $month, $day] = explode('-', $movement['fecha_movimiento']);
             $date = SimpleXLSXGen::date2excel((int) $year, (int) $month, (int) $day);
+            $credit = (float) $movement['saldo_acreditable'];
             $rows[] = [
                 '<style nf="dd/mm/yyyy">' . $date . '</style>',
                 (int) $movement['id'],
@@ -26,8 +27,8 @@ final class PaymentsStatementExport
                 $this->text($movement['detalle']),
                 $this->text($movement['banco']),
                 $this->text($movement['status']),
-                $this->money($movement['monto']),
-                $this->money($movement['saldo_acreditable']),
+                $credit > 0 ? $this->money($credit) : null,
+                $credit < 0 ? $this->money(abs($credit)) : null,
             ];
         }
 
@@ -42,7 +43,7 @@ final class PaymentsStatementExport
             ->setColWidth('F', 17)
             ->setColWidth('G', 17)
             ->setColWidth('H', 22)
-            ->setColWidth('I', 27);
+            ->setColWidth('I', 22);
 
         if ($xlsx === '') {
             throw new RuntimeException('No fue posible generar el archivo Excel.');
@@ -56,8 +57,8 @@ final class PaymentsStatementExport
         return SimpleXLSXGen::raw($text);
     }
 
-    private function money(mixed $amount): ?string
+    private function money(float $amount): string
     {
-        return is_numeric($amount) ? '<style nf="#,##0.00########">' . $amount . '</style>' : null;
+        return '<style nf="#,##0.00########">' . $amount . '</style>';
     }
 }

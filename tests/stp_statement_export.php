@@ -27,7 +27,7 @@ $repository = new BankingRepository($pdo);
 $rows = iterator_to_array($repository->statementPayments(20, '2026-12-01', '2026-12-31'), false);
 if (array_map('intval', array_column($rows, 'id')) !== [...range(1, 301), 306, 302, 307]
     || $rows[303]['fecha_movimiento'] !== '2026-12-31'
-    || (float) $rows[0]['monto'] !== 2.125 || (float) $rows[0]['saldo_acreditable'] !== -1.25) {
+    || (float) $rows[0]['saldo_acreditable'] !== -1.25 || (float) $rows[301]['saldo_acreditable'] !== 5.25) {
     throw new RuntimeException('El estado alteró movimientos, importes o fechas de la cartera.');
 }
 
@@ -38,4 +38,4 @@ foreach ([$rows, []] as $data) {
     }
 }
 
-echo "Estado de pagos correcto: cartera, fechas inclusivas, ambos importes y más de 300 movimientos.\n";
+echo "Estado de pagos correcto: cartera, fechas inclusivas y más de 300 movimientos.\n";

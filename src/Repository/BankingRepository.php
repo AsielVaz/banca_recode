@@ -164,7 +164,7 @@ final class BankingRepository
     public function statementPayments(int $clientId, string $from, string $to): iterable
     {
         $statement = $this->pdo->prepare("SELECT * FROM (
-                SELECT id, tipo_movimiento, descripcion, detalle, banco, status, monto, saldo_acreditable,
+                SELECT id, tipo_movimiento, descripcion, detalle, banco, status, saldo_acreditable,
                     CASE
                         WHEN fecha_asignacion >= '1000-01-01' THEN fecha_asignacion
                         WHEN fecha_operacion >= '1000-01-01' THEN fecha_operacion
